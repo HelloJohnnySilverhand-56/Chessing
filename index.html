@@ -3,20 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mittens &amp; Evil Levy Chess</title>
+    <title>Mittens, Gothamchess, Bobby Fischer &amp; Boss Chess</title>
     <meta
       name="description"
-      content="Offline-capable Chess web app with Minimax AI, move ratings, Web Audio FX, and Mittens &amp; Evil Levy coaches."
+      content="Offline-capable Chess web app with Minimax AI, move ratings, custom chess clock, and Mittens, Gothamchess, Bobby Fischer &amp; Sandevistan Boss."
     />
-    <meta property="og:title" content="Mittens &amp; Evil Levy Chess" />
+    <meta property="og:title" content="Mittens, Gothamchess, Bobby Fischer &amp; Boss Chess" />
     <meta
       property="og:description"
-      content="Offline-capable Chess web app with Minimax AI, move ratings, Web Audio FX, and Mittens &amp; Evil Levy coaches."
+      content="Offline-capable Chess web app with Minimax AI, move ratings, custom chess clock, and Mittens, Gothamchess, Bobby Fischer &amp; Sandevistan Boss."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="style.css" />
-    <script defer src="game.js?v=3"></script>
+    <script defer src="game.js?v=9"></script>
   </head>
   <body data-state="playing">
     <main class="app-shell">
@@ -43,6 +43,7 @@
           <div class="strip-right">
             <span class="material-diff" id="opponent-material"></span>
             <span class="turn-indicator" id="opponent-turn" aria-live="polite"></span>
+            <span class="player-clock" id="opponent-clock" aria-label="Opponent clock">10:00</span>
           </div>
         </div>
 
@@ -72,6 +73,18 @@
               </filter>
             </defs>
             <g id="laser-group" class="laser-group"></g>
+          </svg>
+
+          <div class="sandevistan-layer" id="sandevistan-layer" aria-hidden="true"></div>
+
+          <svg
+            class="gun-overlay"
+            id="gun-overlay"
+            viewBox="0 0 800 800"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <g id="gun-group" class="gun-group"></g>
           </svg>
 
           <div
@@ -156,6 +169,7 @@
             <span class="last-rating-summary" id="last-rating-summary" aria-live="polite"></span>
             <span class="material-diff" id="player-material"></span>
             <span class="turn-indicator active" id="player-turn" aria-live="polite">Your turn</span>
+            <span class="player-clock active" id="player-clock" aria-label="Your clock">10:00</span>
           </div>
         </div>
       </section>
@@ -183,7 +197,28 @@
               data-coach="levy"
             >
               <img src="evil-levy.png" alt="" class="coach-tab-thumb" referrerpolicy="no-referrer" />
-              <span>Evil Levy</span>
+              <span>Gothamchess</span>
+            </button>
+            <button
+              type="button"
+              class="coach-tab"
+              id="coach-tab-fischer"
+              role="tab"
+              aria-selected="false"
+              data-coach="fischer"
+            >
+              <img src="bobby-fischer.jpg" alt="" class="coach-tab-thumb" referrerpolicy="no-referrer" />
+              <span>Bobby Fischer</span>
+            </button>
+            <button
+              type="button"
+              class="coach-tab coach-tab-boss"
+              id="coach-tab-boss"
+              role="tab"
+              aria-selected="false"
+              data-coach="boss"
+            >
+              <span>Boss</span>
             </button>
           </div>
 
@@ -233,13 +268,55 @@
             </div>
 
             <div class="control-group">
-              <label class="control-label" for="difficulty-select">AI Difficulty</label>
+              <label class="control-label" id="difficulty-label" for="difficulty-select">AI Difficulty</label>
               <select class="select-input" id="difficulty-select">
                 <option value="casual">Casual</option>
                 <option value="smart" selected>Smart</option>
                 <option value="master">Master</option>
               </select>
             </div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label" for="timer-preset">Time Control</label>
+            <select class="select-input" id="timer-preset">
+              <option value="untimed">Untimed</option>
+              <option value="1+0">1 min · Bullet</option>
+              <option value="3+2">3 | 2 · Blitz</option>
+              <option value="5+0">5 min · Blitz</option>
+              <option value="10+0" selected>10 min · Rapid</option>
+              <option value="custom">Custom Timer...</option>
+            </select>
+          </div>
+
+          <div class="custom-timer-row" id="custom-timer-row" hidden>
+            <div class="control-group">
+              <label class="control-label" for="custom-minutes">Min</label>
+              <input
+                type="number"
+                class="num-input"
+                id="custom-minutes"
+                min="1"
+                max="180"
+                step="1"
+                value="5"
+              />
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="custom-increment">Inc (s)</label>
+              <input
+                type="number"
+                class="num-input"
+                id="custom-increment"
+                min="0"
+                max="60"
+                step="1"
+                value="3"
+              />
+            </div>
+            <button type="button" class="btn btn-secondary custom-apply-btn" id="btn-apply-timer">
+              Set
+            </button>
           </div>
 
           <div class="action-grid">
