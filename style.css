@@ -674,7 +674,7 @@ select:focus-visible {
 
 .coach-profile {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
 }
 
@@ -685,10 +685,8 @@ select:focus-visible {
 
 .coach-heading {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 4px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .coach-heading strong {
@@ -699,23 +697,6 @@ select:focus-visible {
 .coach-tagline {
   font-size: 12px;
   color: var(--text-secondary);
-}
-
-.coach-quote {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  padding: 9px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle);
-  min-height: 58px;
-}
-
-.coach-quote.laser-alert {
-  border-color: rgba(255, 42, 64, 0.6);
-  color: #ffd9de;
 }
 
 /* Controls Panel */
