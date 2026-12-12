@@ -55,23 +55,25 @@ body {
 }
 
 button,
-select {
+select,
+input {
   font-family: inherit;
   color: inherit;
 }
 
 button:focus-visible,
-select:focus-visible {
+select:focus-visible,
+input:focus-visible {
   outline: 2px solid var(--accent-green);
   outline-offset: 2px;
 }
 
 .app-shell {
   width: 100%;
-  max-width: 1160px;
+  max-width: 1180px;
   margin: auto;
   display: grid;
-  grid-template-columns: auto minmax(320px, 390px);
+  grid-template-columns: auto minmax(340px, 408px);
   gap: 24px;
   align-items: stretch;
   justify-content: center;
@@ -101,7 +103,9 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
 .avatar-frame {
@@ -177,17 +181,21 @@ select:focus-visible {
   align-items: baseline;
   gap: 8px;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .player-name {
   font-weight: 600;
   font-size: 14px;
   color: var(--text-primary);
+  flex-shrink: 0;
 }
 
 .player-sub {
   font-size: 12px;
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .captured-row {
@@ -242,6 +250,41 @@ select:focus-visible {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.player-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  min-width: 66px;
+  text-align: center;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.player-clock.active {
+  background: #ebe7dc;
+  color: #161512;
+  border-color: #ebe7dc;
+}
+
+.player-clock.low-time {
+  background: rgba(202, 52, 49, 0.22);
+  color: #ff8c8a;
+  border-color: rgba(202, 52, 49, 0.55);
+}
+
+.player-clock.active.low-time {
+  background: #ca3431;
+  color: #ffffff;
+  border-color: #ca3431;
 }
 
 /* Board Stage & 8x8 Grid */
@@ -400,6 +443,88 @@ select:focus-visible {
   animation: piece-vaporize 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.square.is-shot-target .piece-wrap {
+  animation: piece-shot-hit 0.14s ease-in-out infinite;
+}
+
+.square.is-sandy-piece .piece-wrap svg {
+  filter:
+    drop-shadow(-3px 0 0 rgba(0, 240, 255, 0.68))
+    drop-shadow(3px 0 0 rgba(255, 42, 109, 0.68))
+    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+}
+
+.sandevistan-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+}
+
+.sandy-ghost {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform, opacity;
+  opacity: 0;
+  animation: sandy-afterimage 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sandy-ghost svg {
+  width: 86%;
+  height: 86%;
+  display: block;
+}
+
+.sandy-tint-0 svg {
+  filter: drop-shadow(0 0 8px rgba(0, 240, 255, 0.95)) sepia(1) saturate(6) hue-rotate(145deg);
+}
+
+.sandy-tint-1 svg {
+  filter: drop-shadow(0 0 8px rgba(57, 255, 136, 0.95)) sepia(1) saturate(6) hue-rotate(90deg);
+}
+
+.sandy-tint-2 svg {
+  filter: drop-shadow(0 0 8px rgba(255, 214, 68, 0.95)) sepia(1) saturate(6) hue-rotate(15deg);
+}
+
+.sandy-tint-3 svg {
+  filter: drop-shadow(0 0 8px rgba(255, 42, 109, 0.95)) sepia(1) saturate(7) hue-rotate(290deg);
+}
+
+.sandy-tint-4 svg {
+  filter: drop-shadow(0 0 8px rgba(178, 92, 255, 0.95)) sepia(1) saturate(7) hue-rotate(235deg);
+}
+
+.board-stage.is-sandevistan-active {
+  box-shadow:
+    0 0 0 2px rgba(0, 240, 255, 0.75),
+    0 0 28px rgba(255, 42, 109, 0.45),
+    0 18px 42px rgba(0, 0, 0, 0.55);
+  animation: sandy-surge 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.board-stage.is-sandevistan-active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(0, 240, 255, 0.16) 44%,
+    rgba(255, 42, 109, 0.16) 56%,
+    transparent 80%
+  );
+  animation: sandy-sweep 0.65s ease-out forwards;
+}
+
 /* Drag Ghost */
 .drag-ghost {
   position: fixed;
@@ -493,6 +618,48 @@ select:focus-visible {
   fill: #ffffff;
   opacity: 0;
   animation: laser-beam-flash 0.4s ease-out forwards;
+}
+
+/* Boss Gunfire Overlay (Pistol & SMG) */
+.gun-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 11;
+  overflow: visible;
+}
+
+.gun-recoil-pistol {
+  animation: gun-kick-pistol 0.14s ease-out 2;
+}
+
+.gun-recoil-smg {
+  animation: gun-kick-smg 0.065s linear 5;
+}
+
+.gun-muzzle-flash {
+  opacity: 0;
+  animation: gun-flash 0.08s ease-out forwards;
+}
+
+.bullet-tracer {
+  stroke-linecap: round;
+  opacity: 0;
+  animation: tracer-streak 0.13s ease-out forwards;
+}
+
+.bullet-impact-spark {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spark-burst 0.18s ease-out forwards;
+}
+
+.bullet-shell {
+  opacity: 0;
+  animation: shell-eject 0.24s ease-out forwards;
 }
 
 /* Modals over Board */
@@ -635,29 +802,42 @@ select:focus-visible {
 
 .coach-switcher {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
   background: var(--bg-canvas);
   padding: 4px;
   border-radius: 8px;
+}
+
+.coach-tab-boss.active {
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.16), rgba(255, 42, 109, 0.18));
+  color: #f3f0e8;
+  box-shadow: inset 0 0 0 1px rgba(0, 240, 255, 0.4);
 }
 
 .coach-tab {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 7px 6px;
   min-height: 40px;
+  min-width: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
   transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.coach-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .coach-tab:hover {
@@ -671,10 +851,11 @@ select:focus-visible {
 }
 
 .coach-tab-thumb {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border-radius: 4px;
   object-fit: cover;
+  flex-shrink: 0;
 }
 
 .coach-profile {
@@ -757,9 +938,10 @@ select:focus-visible {
   color: var(--text-primary);
 }
 
-.select-input {
+.select-input,
+.num-input {
   width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
@@ -767,7 +949,32 @@ select:focus-visible {
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
+}
+
+.select-input {
   cursor: pointer;
+}
+
+.select-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.num-input {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.custom-timer-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.custom-apply-btn {
+  min-height: 40px;
+  padding: 8px 16px;
 }
 
 .action-grid {
@@ -915,6 +1122,20 @@ select:focus-visible {
   padding: 4px 6px;
 }
 
+.move-sandy-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #38e8ff;
+}
+
+.move-weapon-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
 /* Keyframes (Compositor-only transform & opacity) */
 @keyframes badge-pop {
   0% {
@@ -1016,9 +1237,182 @@ select:focus-visible {
   }
 }
 
+@media (max-width: 480px) {
+  .player-strip {
+    gap: 8px;
+    padding: 6px 8px;
+  }
+
+  .player-identity {
+    gap: 8px;
+  }
+
+  .player-name-row {
+    gap: 5px;
+  }
+
+  .player-name {
+    font-size: 13px;
+  }
+
+  .player-sub {
+    font-size: 11px;
+  }
+
+  .strip-right {
+    gap: 6px;
+  }
+
+  .last-rating-summary,
+  .turn-indicator {
+    font-size: 11px;
+  }
+
+  .player-clock {
+    font-size: 12.5px;
+    padding: 4px 7px;
+    min-width: 52px;
+  }
+
+  .coach-tab {
+    gap: 4px;
+    padding: 6px 4px;
+    font-size: 11px;
+    letter-spacing: -0.01em;
+  }
+
+  .coach-tab-thumb {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@keyframes sandy-afterimage {
+  0% {
+    opacity: 0.78;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes sandy-surge {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sandy-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-45%, 0, 0);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(45%, 0, 0);
+  }
+}
+
+@keyframes piece-shot-hit {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: none;
+  }
+  50% {
+    transform: translate3d(3px, -2px, 0) scale(0.95);
+    filter: drop-shadow(0 0 8px rgba(255, 72, 72, 0.95));
+  }
+}
+
+@keyframes gun-kick-pistol {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  35% {
+    transform: translate3d(-10px, -2px, 0) rotate(-7deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes gun-kick-smg {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  45% {
+    transform: translate3d(-7px, -1px, 0) rotate(-4deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes gun-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes tracer-streak {
+  0% {
+    opacity: 0.98;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes spark-burst {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@keyframes shell-eject {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-14px, -22px, 0) rotate(140deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .board-stage.shake,
+  .board-stage.is-sandevistan-active,
+  .board-stage.is-sandevistan-active::after,
+  .sandy-ghost,
   .square.is-vaporizing .piece-wrap,
+  .square.is-shot-target .piece-wrap,
+  .gun-recoil-pistol,
+  .gun-recoil-smg,
+  .gun-muzzle-flash,
+  .bullet-tracer,
+  .bullet-impact-spark,
+  .bullet-shell,
   .rating-badge,
   .laser-outer,
   .laser-core,
