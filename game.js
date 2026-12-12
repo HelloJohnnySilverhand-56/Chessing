@@ -1451,52 +1451,6 @@ const COACHES = {
     avatar: 'mittens.png',
     stripSub: '1 Elo · Bot',
     tagline: '1 Elo · Menacing Kitten',
-    quotes: {
-      start: [
-        "Hehe. Do you like chess? I like chess. Let's play.",
-        'Meow. Let us see how long your king survives.',
-      ],
-      book: [
-        'Studying the openings? How cute. Mittens knows them all.',
-        'Hehe. Book moves only delay the inevitable.',
-      ],
-      brilliant: [
-        'Meow?! Wait... did you just sacrifice that on purpose? Impressive, human.',
-        'Purr... a sharp claw indeed. Now watch Mittens bite back.',
-      ],
-      good: [
-        'Hmm. Not bad for a human. Still, it will not save you.',
-        'Hehe. A tidy move. My whiskers are barely twitching.',
-      ],
-      inaccuracy: [
-        'Hehe. Are you sure about that? Mittens smells a weakness.',
-        'A tiny slip. Kittens love tiny slips.',
-      ],
-      mistake: [
-        'Meow. Now I am become Mittens, the destroyer of kings.',
-        'Oopsie. Did your paw slip on that square?',
-      ],
-      blunder: [
-        'Hehe. You left that hanging like a piece of yarn. Yoink!',
-        'Meow-haha! That blunder tastes better than salmon.',
-      ],
-      botCheck: [
-        'Check. Do you feel the claws closing in?',
-        'Hehe. Run, little king. Run.',
-      ],
-      winBot: [
-        'Meow. Good game. Same time tomorrow? I will bring sharper claws.',
-      ],
-      winPlayer: [
-        'Hiss... impossible! A mere human outplayed Mittens?!',
-      ],
-      drawAccept: [
-        'Fine. A catnap sounds nicer than crushing you anyway. Draw accepted.',
-      ],
-      drawDecline: [
-        'Mittens does not share milk, and Mittens does not take draws!',
-      ],
-    },
   },
   levy: {
     id: 'levy',
@@ -1504,82 +1458,18 @@ const COACHES = {
     avatar: 'evil-levy.png',
     stripSub: 'Laser Bot',
     tagline: 'Gotham Laser Bot',
-    quotes: {
-      start: [
-        "Welcome to Gotham's underworld. Let's see if you actually know theory!",
-        'I have laser eyes and zero mercy. Your move!',
-      ],
-      book: [
-        'Solid theory! Did you watch my opening masterclass?',
-        'Okay, okay, playing the main line. Respect.',
-      ],
-      brilliant: [
-        'AND HE SACRIFICES... EVERYTHING!! Wait—that was actually brilliant?!',
-        'Danger levels!! What a disgusting tactical shot!',
-      ],
-      good: [
-        'Clean move. You might actually survive the middlegame.',
-        'Nice! Keep your pieces defended or I will punish you.',
-      ],
-      inaccuracy: [
-        'Hmm, a little passive. Danger levels are rising!',
-        'You missed a sharper continuation there!',
-      ],
-      mistake: [
-        'AND HE SACRIFICES... THE ROOOOOOOOK!! Oh wait, you just hung it!',
-        'You did not calculate two moves deep, did you?!',
-      ],
-      blunder: [
-        'THE BLUNDER OF THE CENTURY! That hurts my GothamChess soul!',
-        'Oh no, oh no... call an ambulance, but not for me!',
-      ],
-      botCheck: [
-        'CHECK! Danger levels are off the charts!',
-        'Nowhere to hide! Feel the pressure!',
-      ],
-      laser: [
-        'LASER EYES ACTIVATED! Say goodbye to that piece!',
-        'Danger levels CRITICAL — vaporizing that piece right off the board!',
-        'AND HE SACRIFICES... YOUR PIECE TO THE LASER!!',
-        'I did not like that piece on the board anyway. PEW!',
-      ],
-      winBot: [
-        'GG! Remember to check your danger levels next time!',
-      ],
-      winPlayer: [
-        'Wait—my laser eyes failed me?! Well played, Grandmaster.',
-      ],
-      drawAccept: [
-        'Alright, fair enough. Dead equal—I accept the draw!',
-      ],
-      drawDecline: [
-        'A draw?! Never! I am playing for the win — and my laser is still charged!',
-      ],
-    },
   },
 };
 
-function pickQuote(coachId, category) {
-  const coach = COACHES[coachId] || COACHES.mittens;
-  const list = coach.quotes[category] || coach.quotes.good;
-  return list[Math.floor(Math.random() * list.length)];
-}
-
 function evaluateDrawOffer(engine, botColor, coachId) {
   if (engine.fullMoveNumber < 6) {
-    return {
-      accepted: false,
-      quote: pickQuote(coachId, 'drawDecline'),
-    };
+    return { accepted: false };
   }
   const scoreFromTurn = ChessAI.quickSearchScore(engine, 2, 3);
   const botAdvantage = engine.turn === botColor ? scoreFromTurn : -scoreFromTurn;
   const threshold = coachId === 'mittens' ? 15 : 40;
   const accepted = botAdvantage <= threshold;
-  return {
-    accepted,
-    quote: pickQuote(coachId, accepted ? 'drawAccept' : 'drawDecline'),
-  };
+  return { accepted };
 }
 
 /* ==========================================================================
@@ -1618,7 +1508,7 @@ class ChessUI {
     this._cacheDOM();
     this._initBoardDOM();
     this._bindEvents();
-    this._updateCoachUI('start');
+    this._updateCoachUI();
     this.newGame(false);
   }
 
@@ -1662,7 +1552,6 @@ class ChessUI {
     this.elCoachAvatarFallback = document.getElementById('coach-avatar-fallback');
     this.elCoachTitle = document.getElementById('coach-title');
     this.elCoachTagline = document.getElementById('coach-tagline');
-    this.elCoachQuote = document.getElementById('coach-quote');
 
     this.elSideWhite = document.getElementById('side-white');
     this.elSideBlack = document.getElementById('side-black');
@@ -1834,7 +1723,7 @@ class ChessUI {
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
 
-    this._updateCoachUI('start');
+    this._updateCoachUI();
     this._updatePlayerHeaders();
     this._renderAll();
 
@@ -1854,7 +1743,7 @@ class ChessUI {
     this.elCoachTabLevy.classList.toggle('active', coachId === 'levy');
     this.elCoachTabLevy.setAttribute('aria-selected', String(coachId === 'levy'));
 
-    this._updateCoachUI('start');
+    this._updateCoachUI();
     this._updatePlayerHeaders();
     this._renderStatusText();
   }
@@ -1917,12 +1806,13 @@ class ChessUI {
 
     const botColor = -this.playerColor;
     const verdict = evaluateDrawOffer(this.engine, botColor, this.coachId);
-    this._setCoachQuote(verdict.quote, false);
 
     if (verdict.accepted) {
       this._clearTimers();
       this.sound.play('gameover');
       this._showGameOver('Draw Agreed', `${COACHES[this.coachId].name} accepted your draw offer.`);
+    } else {
+      this.elGameStatusText.textContent = 'Draw declined';
     }
   }
 
@@ -2144,9 +2034,8 @@ class ChessUI {
     this._playMoveSound(result);
     this._renderAll();
 
-    // Update rating summary & coach commentary
+    // Update rating summary
     this.elLastRatingSummary.textContent = `${rating.symbol} ${rating.label}`;
-    this._reactCoachToPlayerMove(rating, result.status);
 
     if (result.status.over) {
       this._handleGameOver(result.status);
@@ -2200,10 +2089,6 @@ class ChessUI {
       return;
     }
 
-    if (result.status.inCheck) {
-      this._setCoachQuote(pickQuote(this.coachId, 'botCheck'), false);
-    }
-
     // Evil Levy ~45% chance to fire a laser beam after his move!
     if (this.coachId === 'levy' && Math.random() < 0.45) {
       this._triggerEvilLevyLaser();
@@ -2228,9 +2113,6 @@ class ChessUI {
     if (targets.length === 0) return;
 
     const targetSq = targets[Math.floor(Math.random() * targets.length)];
-    const targetPiece = this.engine.board[targetSq];
-    const targetName =
-      (targetPiece > 0 ? 'White ' : 'Black ') + PIECE_NAMES[Math.abs(targetPiece)];
 
     const r = targetSq >> 3;
     const c = targetSq & 7;
@@ -2248,10 +2130,6 @@ class ChessUI {
     this.sound.play('laser');
     this.elBoardStage.classList.add('shake');
     this.squareEls[targetSq].classList.add('is-vaporizing');
-    this._setCoachQuote(
-      `${pickQuote('levy', 'laser')} (${targetName} on ${sqToAlg(targetSq)})`,
-      true
-    );
 
     this.elLaserGroup.innerHTML =
       `<line class="laser-outer" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}" filter="url(#laser-glow)"/>` +
@@ -2295,28 +2173,11 @@ class ChessUI {
     }
   }
 
-  _reactCoachToPlayerMove(rating, status) {
-    if (status.over) return;
-    if (rating.code === 'book') {
-      this._setCoachQuote(pickQuote(this.coachId, 'book'), false);
-    } else if (rating.code === 'brilliant') {
-      this._setCoachQuote(pickQuote(this.coachId, 'brilliant'), false);
-    } else if (rating.code === 'best' || rating.code === 'excellent' || rating.code === 'good') {
-      this._setCoachQuote(pickQuote(this.coachId, 'good'), false);
-    } else {
-      this._setCoachQuote(pickQuote(this.coachId, rating.code), false);
-    }
-  }
-
   _handleGameOver(status) {
     let title = 'Game Over';
     if (status.type === 'checkmate') {
       const playerWon = status.winner === this.playerColor;
       title = playerWon ? 'Victory!' : 'Defeat';
-      this._setCoachQuote(
-        pickQuote(this.coachId, playerWon ? 'winPlayer' : 'winBot'),
-        false
-      );
     } else {
       title = 'Draw';
     }
@@ -2337,7 +2198,7 @@ class ChessUI {
 
   /* ---- Rendering (Zero-Lag Differential Square Updates) ---- */
 
-  _updateCoachUI(quoteCategory) {
+  _updateCoachUI() {
     const coach = COACHES[this.coachId];
     this.elCoachTitle.textContent = coach.name;
     this.elCoachTagline.textContent = coach.tagline;
@@ -2352,15 +2213,6 @@ class ChessUI {
     this.elOpponentAvatarImg.src = coach.avatar;
     this.elOpponentAvatarImg.alt = `${coach.name} avatar`;
     this.elOpponentAvatarFallback.innerHTML = COACH_FALLBACK_SVGS[this.coachId];
-
-    if (quoteCategory) {
-      this._setCoachQuote(pickQuote(this.coachId, quoteCategory), false);
-    }
-  }
-
-  _setCoachQuote(text, isLaser) {
-    this.elCoachQuote.textContent = text;
-    this.elCoachQuote.classList.toggle('laser-alert', Boolean(isLaser));
   }
 
   _updatePlayerHeaders() {
