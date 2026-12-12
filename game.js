@@ -172,6 +172,7 @@ const PIECE_SVGS = buildPieceSVGs();
 const COACH_FALLBACK_SVGS = {
   mittens: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" fill="#23201c"/><path d="M14 22 L18 8 L28 18 L36 18 L46 8 L50 22 C53 28 52 46 32 52 C12 46 11 28 14 22 Z" fill="#d99a5b" stroke="#111" stroke-width="2"/><circle cx="24" cy="31" r="5" fill="#ffd24c"/><circle cx="40" cy="31" r="5" fill="#ffd24c"/><ellipse cx="24" cy="31" rx="1.8" ry="4" fill="#111"/><ellipse cx="40" cy="31" rx="1.8" ry="4" fill="#111"/><path d="M29 39 L35 39 L32 42 Z" fill="#e58888"/></svg>`,
   levy: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" fill="#1f1b24"/><circle cx="32" cy="34" r="18" fill="#d8a88c"/><path d="M14 30 C14 14 50 14 50 30 L48 20 L32 16 L16 20 Z" fill="#1c1c24"/><rect x="17" y="28" width="12" height="8" rx="2" fill="none" stroke="#ff384d" stroke-width="2"/><rect x="35" y="28" width="12" height="8" rx="2" fill="none" stroke="#ff384d" stroke-width="2"/><line x1="29" y1="32" x2="35" y2="32" stroke="#ff384d" stroke-width="2"/><circle cx="23" cy="32" r="2.2" fill="#ff2a40"/><circle cx="41" cy="32" r="2.2" fill="#ff2a40"/><path d="M25 43 Q32 47 39 42" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"/></svg>`,
+  fischer: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" fill="#1d2228"/><path d="M12 60 C12 46 21 42 32 42 C43 42 52 46 52 60 Z" fill="#2d343d"/><polygon points="29,42 35,42 33,58 31,58" fill="#9da7b3"/><circle cx="32" cy="27" r="13" fill="#dec0a8"/><path d="M19 25 C19 14 45 13 45 25 C41 19 23 19 19 25 Z" fill="#26201c"/><circle cx="27" cy="27" r="1.8" fill="#1c1a17"/><circle cx="37" cy="27" r="1.8" fill="#1c1a17"/><path d="M27 33 Q32 35 37 33" fill="none" stroke="#7d5845" stroke-width="1.8" stroke-linecap="round"/></svg>`,
 };
 
 /* ==========================================================================
@@ -182,6 +183,21 @@ class SoundFX {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.customSandevistan = null;
+    this.customSandevistanFailed = false;
+    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      try {
+        const audio = new Audio('SandevistanActivate.mp3');
+        audio.preload = 'auto';
+        audio.volume = 0.72;
+        audio.addEventListener('error', () => {
+          this.customSandevistanFailed = true;
+        });
+        this.customSandevistan = audio;
+      } catch (_) {
+        this.customSandevistanFailed = true;
+      }
+    }
   }
 
   ensureContext() {
@@ -197,7 +213,44 @@ class SoundFX {
     return this.ctx;
   }
 
+  stopCustomSounds() {
+    if (this.customSandevistan) {
+      try {
+        this.customSandevistan.pause();
+        this.customSandevistan.currentTime = 0;
+      } catch (_) {}
+    }
+  }
+
+  _playSynthSandevistan() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this._tone(ctx, now, 'sawtooth', 980, 110, 0.42, 0.18);
+    this._tone(ctx, now + 0.04, 'sine', 1640, 320, 0.38, 0.14);
+    this._tone(ctx, now + 0.12, 'triangle', 140, 58, 0.35, 0.24);
+  }
+
   play(type) {
+    if (!this.enabled) return;
+
+    if (type === 'sandevistan') {
+      if (this.customSandevistan && !this.customSandevistanFailed) {
+        try {
+          this.customSandevistan.currentTime = 0;
+          const playPromise = this.customSandevistan.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              this._playSynthSandevistan();
+            });
+          }
+          return;
+        } catch (_) {}
+      }
+      this._playSynthSandevistan();
+      return;
+    }
+
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -232,6 +285,21 @@ class SoundFX {
         this._tone(ctx, now, 'sawtooth', 1350, 120, 0.32, 0.24);
         this._tone(ctx, now + 0.02, 'square', 680, 95, 0.28, 0.12);
         this._noiseBurst(ctx, now + 0.08, 0.22, 1600, 0.22);
+        break;
+      case 'pistol':
+        [0, 0.15].forEach((offset) => {
+          const t = now + offset;
+          this._tone(ctx, t, 'sawtooth', 430, 72, 0.085, 0.24);
+          this._noiseBurst(ctx, t, 0.065, 2200, 0.34);
+          this._tone(ctx, t + 0.03, 'square', 1120, 620, 0.032, 0.08);
+        });
+        break;
+      case 'smg':
+        [0, 0.062, 0.124, 0.186, 0.248].forEach((offset) => {
+          const t = now + offset;
+          this._tone(ctx, t, 'square', 350, 86, 0.05, 0.18);
+          this._noiseBurst(ctx, t, 0.045, 2650, 0.28);
+        });
         break;
       default:
         break;
@@ -813,7 +881,7 @@ class ChessEngine {
     return san;
   }
 
-  applyMove(move, rating = null) {
+  applyMove(move, rating = null, options = {}) {
     const legal = this.getLegalMoves(false);
     const matched = legal.find(
       (m) => m.from === move.from && m.to === move.to && (m.promo || 0) === (move.promo || 0)
@@ -829,6 +897,7 @@ class ChessEngine {
       epSquare: this.epSquare,
       halfMoveClock: this.halfMoveClock,
       fullMoveNumber: this.fullMoveNumber,
+      prevIsStandardStart: this.isStandardStart,
       move: matched,
       movedPiece: this.board[matched.from],
       capturedPiece: matched.isEp
@@ -837,6 +906,9 @@ class ChessEngine {
       rating,
       san: '',
       laserEvent: null,
+      isSandevistan: Boolean(options.keepTurn || options.isSandevistanSecond),
+      isSandevistanFirst: false,
+      bossWeapon: options.bossWeapon || null,
       positionKey: '',
     };
 
@@ -844,11 +916,20 @@ class ChessEngine {
     this.searchMakeMove(matched);
     this.searchStack.pop(); // Keep permanent state clean
 
-    const statusAfter = this.getGameStatus();
+    let statusAfter = this.getGameStatus();
     if (statusAfter.type === 'checkmate') {
       san += '#';
     } else if (statusAfter.inCheck) {
       san += '+';
+    }
+
+    if (options.keepTurn && !statusAfter.over && !statusAfter.inCheck) {
+      if (this.turn === WHITE) this.fullMoveNumber--;
+      this.turn = prevState.turn;
+      this.epSquare = -1;
+      this.isStandardStart = false;
+      prevState.isSandevistanFirst = true;
+      statusAfter = this.getGameStatus();
     }
 
     const posKey = this._recordPositionCount(1);
@@ -933,6 +1014,9 @@ class ChessEngine {
     this.epSquare = entry.epSquare;
     this.halfMoveClock = entry.halfMoveClock;
     this.fullMoveNumber = entry.fullMoveNumber;
+    if (entry.prevIsStandardStart !== undefined) {
+      this.isStandardStart = entry.prevIsStandardStart;
+    }
     return entry;
   }
 
@@ -1056,6 +1140,23 @@ const OPENING_BOOK = {
   'd2d4 d7d5 c2c4': ['e7e6', 'c7c6', 'd5c4'],
   'd2d4 g8f6': ['c2c4', 'g1f3', 'c1f4'],
   'd2d4 g8f6 c2c4': ['e7e6', 'g7g6', 'c7c5'],
+};
+
+const FISCHER_OPENING_BOOK = {
+  '': ['e2e4'],
+  'e2e4': ['c7c5', 'e7e5'],
+  'e2e4 e7e5': ['g1f3'],
+  'e2e4 e7e5 g1f3 b8c6': ['f1b5'],
+  'e2e4 e7e5 g1f3 b8c6 f1b5': ['a7a6'],
+  'e2e4 c7c5': ['g1f3'],
+  'e2e4 c7c5 g1f3': ['d7d6'],
+  'e2e4 c7c5 g1f3 d7d6 d2d4': ['c5d4'],
+  'e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4': ['g8f6'],
+  'e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3': ['a7a6'],
+  'd2d4': ['g8f6'],
+  'd2d4 g8f6 c2c4': ['g7g6'],
+  'd2d4 g8f6 c2c4 g7g6 b1c3': ['f8g7'],
+  'c2c4': ['g8f6', 'e7e5'],
 };
 
 const PST_PAWN = [
@@ -1286,10 +1387,11 @@ class ChessAI {
     return best;
   }
 
-  static getBookMove(engine) {
+  static getBookMove(engine, coachId = 'mittens') {
     if (!engine.isStandardStart) return null;
     const key = engine.uciHistory.join(' ');
-    const candidates = OPENING_BOOK[key];
+    const candidates =
+      (coachId === 'fischer' && FISCHER_OPENING_BOOK[key]) || OPENING_BOOK[key];
     if (!candidates || candidates.length === 0) return null;
     const legal = engine.getLegalMoves(false);
     const valid = [];
@@ -1307,29 +1409,117 @@ class ChessAI {
   static isBookMove(engine, move) {
     if (!engine.isStandardStart) return false;
     const key = engine.uciHistory.join(' ');
-    const candidates = OPENING_BOOK[key];
+    const candidates = OPENING_BOOK[key] || FISCHER_OPENING_BOOK[key];
     if (!candidates) return false;
     const uci = sqToAlg(move.from) + sqToAlg(move.to) + promoCharFromType(move.promo || 0);
     return candidates.includes(uci);
   }
 
-  static findBestMove(engine, difficulty = 'smart') {
+  static getDifficultyConfig(coachId = 'mittens', difficulty = 'smart') {
+    if (coachId === 'fischer') {
+      return { maxDepth: 4, qDepth: 6, jitter: 0, timeMs: 900, locked: true };
+    }
+    if (coachId === 'levy') {
+      // Joke 9999 Elo display, real ~2400 Elo IM strength
+      return { maxDepth: 4, qDepth: 5, jitter: 4, timeMs: 800, locked: true };
+    }
+    if (coachId === 'boss') {
+      return { maxDepth: 3, qDepth: 4, jitter: 0, timeMs: 650, locked: true };
+    }
+    const base = {
+      casual: { maxDepth: 2, qDepth: 2, jitter: 42, timeMs: 350, locked: false },
+      smart: { maxDepth: 3, qDepth: 4, jitter: 8, timeMs: 600, locked: false },
+      master: { maxDepth: 4, qDepth: 6, jitter: 0, timeMs: 850, locked: false },
+    }[difficulty] || { maxDepth: 3, qDepth: 4, jitter: 8, timeMs: 600, locked: false };
+    return base;
+  }
+
+  static findSandevistanDoubleMove(engine) {
+    const botColor = engine.turn;
+    const legal1 = engine.getLegalMoves(false);
+    if (legal1.length === 0) return null;
+
+    const nonChecking1 = [];
+    const checkmates1 = [];
+    for (const m1 of legal1) {
+      engine.searchMakeMove(m1);
+      const givesCheck = engine.inCheck(-botColor);
+      const oppReplies = givesCheck ? engine.getLegalMoves(false).length : 1;
+      engine.searchUnmakeMove();
+      if (givesCheck && oppReplies === 0) {
+        checkmates1.push(m1);
+      } else if (!givesCheck) {
+        nonChecking1.push(m1);
+      }
+    }
+
+    if (checkmates1.length > 0) {
+      return { move1: checkmates1[0], move2: null };
+    }
+    if (nonChecking1.length === 0) {
+      const single = ChessAI.findBestMove(engine, 'master', 'boss');
+      return single ? { move1: single.move, move2: null } : null;
+    }
+
+    const ordered1 = ChessAI.orderMoves(engine, nonChecking1);
+    const candLimit = Math.min(ordered1.length, 14);
+    const deadline = Date.now() + 750;
+    let bestScore = -Infinity;
+    let bestMove1 = ordered1[0];
+    let bestMove2 = null;
+
+    for (let i = 0; i < candLimit; i++) {
+      const m1 = ordered1[i];
+      if (i > 0 && Date.now() > deadline) break;
+
+      engine.searchMakeMove(m1);
+      const savedTurn = engine.turn;
+      const savedFullMove = engine.fullMoveNumber;
+      const savedEp = engine.epSquare;
+      if (engine.turn === WHITE) engine.fullMoveNumber--;
+      engine.turn = botColor;
+      engine.epSquare = -1;
+
+      const legal2 = ChessAI.orderMoves(engine, engine.getLegalMoves(false));
+      if (legal2.length > 0) {
+        const limit2 = Math.min(legal2.length, 16);
+        const state = { nodes: 0, aborted: false, deadline };
+        for (let j = 0; j < limit2; j++) {
+          const m2 = legal2[j];
+          engine.searchMakeMove(m2);
+          const score = -ChessAI.negamax(engine, 1, -100000, 100000, 3, 1, state);
+          engine.searchUnmakeMove();
+          if (state.aborted) break;
+          if (score > bestScore) {
+            bestScore = score;
+            bestMove1 = m1;
+            bestMove2 = m2;
+          }
+        }
+      }
+
+      engine.turn = savedTurn;
+      engine.fullMoveNumber = savedFullMove;
+      engine.epSquare = savedEp;
+      engine.searchUnmakeMove();
+    }
+
+    return { move1: bestMove1, move2: bestMove2 };
+  }
+
+  static findBestMove(engine, difficulty = 'smart', coachId = 'mittens') {
     const legal = engine.getLegalMoves(false);
     if (legal.length === 0) return null;
 
-    if (difficulty !== 'casual') {
-      const book = ChessAI.getBookMove(engine);
+    const config = ChessAI.getDifficultyConfig(coachId, difficulty);
+
+    if (difficulty !== 'casual' || config.locked) {
+      const book = ChessAI.getBookMove(engine, coachId);
       if (book) return { move: book, score: 0, fromBook: true };
     } else if (engine.uciHistory.length < 4) {
-      const book = ChessAI.getBookMove(engine);
+      const book = ChessAI.getBookMove(engine, coachId);
       if (book && Math.random() < 0.7) return { move: book, score: 0, fromBook: true };
     }
-
-    const config = {
-      casual: { maxDepth: 2, qDepth: 2, jitter: 42, timeMs: 350 },
-      smart: { maxDepth: 3, qDepth: 4, jitter: 8, timeMs: 600 },
-      master: { maxDepth: 4, qDepth: 6, jitter: 0, timeMs: 850 },
-    }[difficulty] || { maxDepth: 3, qDepth: 4, jitter: 8, timeMs: 600 };
 
     const deadline = Date.now() + config.timeMs;
     let bestMove = legal[0];
@@ -1441,7 +1631,7 @@ function classifyPlayerMove(engineBefore, move, engineAfter) {
 }
 
 /* ==========================================================================
-   6. Coaches & Draw Offer Evaluation (Mittens + Evil Levy Laser)
+   6. Opponents, Draw Offer Evaluation & Chess Clock Logic
    ========================================================================== */
 
 const COACHES = {
@@ -1454,22 +1644,148 @@ const COACHES = {
   },
   levy: {
     id: 'levy',
-    name: 'Evil Levy',
+    name: 'Gothamchess',
     avatar: 'evil-levy.png',
-    stripSub: 'Laser Bot',
-    tagline: 'Gotham Laser Bot',
+    stripSub: '9999 Elo · Laser',
+    tagline: '9999 Elo · IM (2400 Strength)',
+  },
+  fischer: {
+    id: 'fischer',
+    name: 'Bobby Fischer',
+    avatar: 'bobby-fischer.jpg',
+    stripSub: '2785 Elo · GM',
+    tagline: '2785 Elo · 11th World Champion',
+  },
+  boss: {
+    id: 'boss',
+    name: 'Boss',
+    avatar: '',
+    stripSub: 'Sandevistan',
+    tagline: 'Sandevistan · 2 Moves per Turn',
   },
 };
 
 function evaluateDrawOffer(engine, botColor, coachId) {
-  if (engine.fullMoveNumber < 6) {
+  const minMove = coachId === 'boss' ? 15 : coachId === 'fischer' ? 12 : 6;
+  if (engine.fullMoveNumber < minMove) {
     return { accepted: false };
   }
   const scoreFromTurn = ChessAI.quickSearchScore(engine, 2, 3);
   const botAdvantage = engine.turn === botColor ? scoreFromTurn : -scoreFromTurn;
-  const threshold = coachId === 'mittens' ? 15 : 40;
+  const threshold = coachId === 'boss' ? -100 : coachId === 'fischer' ? -20 : coachId === 'mittens' ? 15 : 40;
   const accepted = botAdvantage <= threshold;
   return { accepted };
+}
+
+function getEvilLevyLaserTargets(engine, playerColor) {
+  const botColor = -playerColor;
+  const targets = [];
+  for (let sq = 0; sq < 64; sq++) {
+    const p = engine.board[sq];
+    if (p === EMPTY || Math.abs(p) === 6) continue;
+    const pieceColor = p > 0 ? WHITE : BLACK;
+    if (pieceColor !== playerColor) continue;
+
+    // Ensure vaporizing this piece doesn't leave the bot's own king in check
+    engine.board[sq] = EMPTY;
+    const exposesBotKing = engine.inCheck(botColor);
+    engine.board[sq] = p;
+    if (!exposesBotKing) {
+      targets.push(sq);
+    }
+  }
+  return targets;
+}
+
+function chooseBossGunWeapon(rng = Math.random) {
+  return rng() < 0.5 ? 'pistol' : 'smg';
+}
+
+function getCaptureVictimSquare(move, moverColor) {
+  if (!move) return -1;
+  if (move.isEp) {
+    return moverColor === WHITE ? move.to + 8 : move.to - 8;
+  }
+  return move.to;
+}
+
+const TIME_PRESETS = {
+  untimed: { enabled: false, baseMs: 0, incrementMs: 0, label: 'Untimed' },
+  '1+0': { enabled: true, baseMs: 60000, incrementMs: 0, label: '1 | 0' },
+  '3+2': { enabled: true, baseMs: 180000, incrementMs: 2000, label: '3 | 2' },
+  '5+0': { enabled: true, baseMs: 300000, incrementMs: 0, label: '5 | 0' },
+  '10+0': { enabled: true, baseMs: 600000, incrementMs: 0, label: '10 | 0' },
+};
+
+function parseTimeControl(preset, customMinutes = 5, customIncrement = 3) {
+  if (preset !== 'custom') {
+    return TIME_PRESETS[preset] || TIME_PRESETS['10+0'];
+  }
+  const minsNum = Number(customMinutes);
+  const incNum = Number(customIncrement);
+  const clampedMins = Number.isFinite(minsNum) ? Math.min(180, Math.max(0.5, minsNum)) : 5;
+  const clampedInc = Number.isFinite(incNum) ? Math.min(60, Math.max(0, Math.round(incNum))) : 0;
+  return {
+    enabled: true,
+    baseMs: Math.round(clampedMins * 60000),
+    incrementMs: clampedInc * 1000,
+    label: `${clampedMins} | ${clampedInc}`,
+  };
+}
+
+function createClockState(timeControl) {
+  const baseMs = timeControl && timeControl.enabled ? timeControl.baseMs : 0;
+  const incrementMs = timeControl && timeControl.enabled ? timeControl.incrementMs : 0;
+  return {
+    enabled: Boolean(timeControl && timeControl.enabled),
+    baseMs,
+    incrementMs,
+    whiteMs: baseMs,
+    blackMs: baseMs,
+  };
+}
+
+function formatClockTime(ms) {
+  const clamped = Math.max(0, ms);
+  if (clamped === 0) return '0:00';
+  if (clamped < 10000) {
+    const tenths = Math.floor(clamped / 100);
+    const secs = Math.floor(tenths / 10);
+    const frac = tenths % 10;
+    return `0:0${secs}.${frac}`;
+  }
+  const totalSeconds = Math.ceil(clamped / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const secStr = String(seconds).padStart(2, '0');
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${secStr}`;
+  }
+  return `${minutes}:${secStr}`;
+}
+
+function stepClock(clockState, activeColor, elapsedMs) {
+  if (!clockState || !clockState.enabled || elapsedMs <= 0) {
+    return { timedOutColor: null };
+  }
+  if (activeColor === WHITE) {
+    clockState.whiteMs = Math.max(0, clockState.whiteMs - elapsedMs);
+    if (clockState.whiteMs <= 0) return { timedOutColor: WHITE };
+  } else {
+    clockState.blackMs = Math.max(0, clockState.blackMs - elapsedMs);
+    if (clockState.blackMs <= 0) return { timedOutColor: BLACK };
+  }
+  return { timedOutColor: null };
+}
+
+function addClockIncrement(clockState, movedColor) {
+  if (!clockState || !clockState.enabled || clockState.incrementMs <= 0) return;
+  if (movedColor === WHITE) {
+    clockState.whiteMs += clockState.incrementMs;
+  } else {
+    clockState.blackMs += clockState.incrementMs;
+  }
 }
 
 /* ==========================================================================
@@ -1484,14 +1800,26 @@ class ChessUI {
     this.playerColor = WHITE;
     this.coachId = 'mittens';
     this.difficulty = 'smart';
+    this.timerPreset = '10+0';
+    this.customMinutes = 5;
+    this.customIncrement = 3;
+    this.clockState = createClockState(parseTimeControl(this.timerPreset, this.customMinutes, this.customIncrement));
+    this.clockInterval = null;
+    this.lastClockTickAt = 0;
+
     this.selectedSq = -1;
     this.legalTargets = [];
     this.lastMove = null; // { from, to }
     this.lastRating = null; // { sq, meta }
     this.aiTimer = null;
     this.laserTimer = null;
+    this.sandyTimer = null;
+    this.sandyCleanupTimer = null;
+    this.bossShootTimer = null;
+    this.shotTargetSq = -1;
     this.pendingPromoMove = null;
     this.isAnimatingLaser = false;
+    this.isAnimatingSandevistan = false;
 
     // Pre-built DOM caches
     this.squareEls = new Array(64);
@@ -1516,6 +1844,8 @@ class ChessUI {
     this.elBoardStage = document.getElementById('board-stage');
     this.elBoard = document.getElementById('chessboard');
     this.elLaserGroup = document.getElementById('laser-group');
+    this.elSandevistanLayer = document.getElementById('sandevistan-layer');
+    this.elGunGroup = document.getElementById('gun-group');
     this.elDragGhost = document.getElementById('drag-ghost');
 
     this.elPromoModal = document.getElementById('promotion-modal');
@@ -1537,16 +1867,20 @@ class ChessUI {
     this.elOpponentCaptured = document.getElementById('opponent-captured');
     this.elOpponentMaterial = document.getElementById('opponent-material');
     this.elOpponentTurn = document.getElementById('opponent-turn');
+    this.elOpponentClock = document.getElementById('opponent-clock');
 
     this.elPlayerColorBadge = document.getElementById('player-color-badge');
     this.elPlayerSub = document.getElementById('player-sub');
     this.elPlayerCaptured = document.getElementById('player-captured');
     this.elPlayerMaterial = document.getElementById('player-material');
     this.elPlayerTurn = document.getElementById('player-turn');
+    this.elPlayerClock = document.getElementById('player-clock');
     this.elLastRatingSummary = document.getElementById('last-rating-summary');
 
     this.elCoachTabMittens = document.getElementById('coach-tab-mittens');
     this.elCoachTabLevy = document.getElementById('coach-tab-levy');
+    this.elCoachTabFischer = document.getElementById('coach-tab-fischer');
+    this.elCoachTabBoss = document.getElementById('coach-tab-boss');
     this.elCoachAvatarImg = document.getElementById('coach-avatar-img');
     this.elCoachAvatarFrame = document.getElementById('coach-avatar-frame');
     this.elCoachAvatarFallback = document.getElementById('coach-avatar-fallback');
@@ -1555,7 +1889,14 @@ class ChessUI {
 
     this.elSideWhite = document.getElementById('side-white');
     this.elSideBlack = document.getElementById('side-black');
+    this.elDifficultyLabel = document.getElementById('difficulty-label');
     this.elDifficultySelect = document.getElementById('difficulty-select');
+    this.elTimerPreset = document.getElementById('timer-preset');
+    this.elCustomTimerRow = document.getElementById('custom-timer-row');
+    this.elCustomMinutes = document.getElementById('custom-minutes');
+    this.elCustomIncrement = document.getElementById('custom-increment');
+    this.elBtnApplyTimer = document.getElementById('btn-apply-timer');
+
     this.elBtnNewGame = document.getElementById('btn-new-game');
     this.elBtnUndo = document.getElementById('btn-undo');
     this.elBtnOfferDraw = document.getElementById('btn-offer-draw');
@@ -1640,6 +1981,7 @@ class ChessUI {
     window.addEventListener('pointermove', (e) => this._onPointerMove(e));
     window.addEventListener('pointerup', (e) => this._onPointerUp(e));
     window.addEventListener('pointercancel', () => this._cancelDrag());
+    window.addEventListener('blur', () => this._cancelDrag());
 
     // Keyboard accessibility for squares (click event fires on Enter/Space on <button>)
     this.elBoard.addEventListener('click', (e) => {
@@ -1664,18 +2006,40 @@ class ChessUI {
       this._closePromoModal();
     });
 
-    // Coach tabs
+    // Coach tabs (switching bots starts a fresh game)
     this.elCoachTabMittens.addEventListener('click', () => this.setCoach('mittens'));
     this.elCoachTabLevy.addEventListener('click', () => this.setCoach('levy'));
+    this.elCoachTabFischer.addEventListener('click', () => this.setCoach('fischer'));
+    this.elCoachTabBoss.addEventListener('click', () => this.setCoach('boss'));
 
     // Side selector
     this.elSideWhite.addEventListener('click', () => this.setPlayerSide(WHITE));
     this.elSideBlack.addEventListener('click', () => this.setPlayerSide(BLACK));
 
-    // Difficulty
+    // Difficulty (adjustable for Mittens only; locked for Gothamchess, Bobby Fischer & Boss)
     this.elDifficultySelect.addEventListener('change', (e) => {
+      if (this.coachId !== 'mittens') {
+        this._syncDifficultyControl();
+        return;
+      }
       this.difficulty = e.target.value;
     });
+
+    // Time control & custom timer
+    this.elTimerPreset.addEventListener('change', (e) => {
+      this.setTimerPreset(e.target.value);
+    });
+    this.elBtnApplyTimer.addEventListener('click', () => {
+      this.applyCustomTimer();
+    });
+    const onCustomKey = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.applyCustomTimer();
+      }
+    };
+    this.elCustomMinutes.addEventListener('keydown', onCustomKey);
+    this.elCustomIncrement.addEventListener('keydown', onCustomKey);
 
     // Action buttons
     this.elBtnNewGame.addEventListener('click', () => this.newGame(true));
@@ -1704,9 +2068,102 @@ class ChessUI {
       clearTimeout(this.laserTimer);
       this.laserTimer = null;
     }
+    if (this.sandyTimer) {
+      clearTimeout(this.sandyTimer);
+      this.sandyTimer = null;
+    }
+    if (this.sandyCleanupTimer) {
+      clearTimeout(this.sandyCleanupTimer);
+      this.sandyCleanupTimer = null;
+    }
+    if (this.bossShootTimer) {
+      clearTimeout(this.bossShootTimer);
+      this.bossShootTimer = null;
+    }
+    if (this.shotTargetSq >= 0 && this.squareEls[this.shotTargetSq]) {
+      this.squareEls[this.shotTargetSq].classList.remove('is-shot-target');
+    }
+    this.shotTargetSq = -1;
+    this._stopClock();
     this.isAnimatingLaser = false;
+    this.isAnimatingSandevistan = false;
     this.elLaserGroup.innerHTML = '';
-    this.elBoardStage.classList.remove('shake');
+    this.elSandevistanLayer.innerHTML = '';
+    if (this.elGunGroup) {
+      this.elGunGroup.innerHTML = '';
+    }
+    this.elBoardStage.classList.remove('shake', 'is-sandevistan-active');
+  }
+
+  _getActiveTimeControl() {
+    return parseTimeControl(this.timerPreset, this.customMinutes, this.customIncrement);
+  }
+
+  _startClock() {
+    this._stopClock();
+    if (!this.clockState.enabled || document.body.dataset.state !== 'playing') return;
+    this.lastClockTickAt = Date.now();
+    this.clockInterval = setInterval(() => this._tickClock(), 100);
+  }
+
+  _stopClock() {
+    if (this.clockInterval) {
+      clearInterval(this.clockInterval);
+      this.clockInterval = null;
+    }
+  }
+
+  _tickClock() {
+    if (!this.clockState.enabled || document.body.dataset.state !== 'playing') {
+      this._stopClock();
+      return;
+    }
+    const now = Date.now();
+    const elapsed = Math.max(0, now - this.lastClockTickAt);
+    this.lastClockTickAt = now;
+    const { timedOutColor } = stepClock(this.clockState, this.engine.turn, elapsed);
+    this._renderClocks();
+    if (timedOutColor !== null) {
+      this._onClockTimeout(timedOutColor);
+    }
+  }
+
+  _onClockTimeout(timedOutColor) {
+    this._clearTimers();
+    this._cancelDrag();
+    this._closePromoModal();
+    this._clearSelection();
+    this.sound.play('gameover');
+    const playerTimedOut = timedOutColor === this.playerColor;
+    const sideStr = timedOutColor === WHITE ? 'White' : 'Black';
+    const winnerStr = timedOutColor === WHITE ? 'Black' : 'White';
+    this._showGameOver(
+      playerTimedOut ? 'Time Out' : 'Victory!',
+      `${sideStr} ran out of time · ${winnerStr} wins`
+    );
+  }
+
+  setTimerPreset(preset) {
+    this.timerPreset = preset;
+    const isCustom = preset === 'custom';
+    this.elCustomTimerRow.hidden = !isCustom;
+    if (isCustom) {
+      this.applyCustomTimer();
+      this.elCustomMinutes.focus();
+    } else {
+      this.newGame(false);
+    }
+  }
+
+  applyCustomTimer() {
+    const mins = Number(this.elCustomMinutes.value);
+    const inc = Number(this.elCustomIncrement.value);
+    this.customMinutes = Number.isFinite(mins) ? Math.min(180, Math.max(0.5, mins)) : 5;
+    this.customIncrement = Number.isFinite(inc) ? Math.min(60, Math.max(0, Math.round(inc))) : 0;
+    this.elCustomMinutes.value = String(this.customMinutes);
+    this.elCustomIncrement.value = String(this.customIncrement);
+    this.timerPreset = 'custom';
+    this.newGame(false);
   }
 
   newGame(focusBoard = false) {
@@ -1717,15 +2174,17 @@ class ChessUI {
     document.body.dataset.state = 'playing';
 
     this.engine.reset();
-    this.selectedSq = -1;
-    this.legalTargets = [];
+    this.clockState = createClockState(this._getActiveTimeControl());
+    this._clearSelection();
     this.lastMove = null;
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
 
     this._updateCoachUI();
+    this._syncDifficultyControl();
     this._updatePlayerHeaders();
     this._renderAll();
+    this._startClock();
 
     if (this.engine.turn !== this.playerColor) {
       this._scheduleAIMove();
@@ -1742,10 +2201,21 @@ class ChessUI {
     this.elCoachTabMittens.setAttribute('aria-selected', String(coachId === 'mittens'));
     this.elCoachTabLevy.classList.toggle('active', coachId === 'levy');
     this.elCoachTabLevy.setAttribute('aria-selected', String(coachId === 'levy'));
+    this.elCoachTabFischer.classList.toggle('active', coachId === 'fischer');
+    this.elCoachTabFischer.setAttribute('aria-selected', String(coachId === 'fischer'));
+    this.elCoachTabBoss.classList.toggle('active', coachId === 'boss');
+    this.elCoachTabBoss.setAttribute('aria-selected', String(coachId === 'boss'));
 
-    this._updateCoachUI();
-    this._updatePlayerHeaders();
-    this._renderStatusText();
+    this.newGame(false);
+  }
+
+  _syncDifficultyControl() {
+    const isLocked = this.coachId !== 'mittens';
+    this.elDifficultySelect.disabled = isLocked;
+    this.elDifficultySelect.value = isLocked ? 'master' : this.difficulty;
+    if (this.elDifficultyLabel) {
+      this.elDifficultyLabel.textContent = isLocked ? 'AI Difficulty · Locked' : 'AI Difficulty';
+    }
   }
 
   setPlayerSide(color) {
@@ -1764,11 +2234,13 @@ class ChessUI {
     this.elBtnSound.setAttribute('aria-pressed', String(this.sound.enabled));
     if (this.sound.enabled) {
       this.sound.play('move');
+    } else {
+      this.sound.stopCustomSounds();
     }
   }
 
   undoMove() {
-    if (this.isAnimatingLaser) return;
+    if (this.isAnimatingLaser || this.isAnimatingSandevistan) return;
     const hasPlayerMove = this.engine.history.some(
       (h) => !h.isLaserOnly && h.turn === this.playerColor
     );
@@ -1786,8 +2258,7 @@ class ChessUI {
       this.engine.undoLastMove();
     }
 
-    this.selectedSq = -1;
-    this.legalTargets = [];
+    this._clearSelection();
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
 
@@ -1795,6 +2266,7 @@ class ChessUI {
     this.lastMove = prev && prev.move ? { from: prev.move.from, to: prev.move.to } : null;
 
     this._renderAll();
+    this._startClock();
     if (this.engine.turn !== this.playerColor) {
       this._scheduleAIMove();
     }
@@ -1839,7 +2311,14 @@ class ChessUI {
   _onBoardPointerDown(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (document.body.dataset.state !== 'playing') return;
-    if (this.engine.turn !== this.playerColor || this.aiTimer || this.isAnimatingLaser) return;
+    if (
+      this.engine.turn !== this.playerColor ||
+      this.aiTimer ||
+      this.isAnimatingLaser ||
+      this.isAnimatingSandevistan
+    ) {
+      return;
+    }
     if (!this.elPromoModal.hidden) return;
 
     const sqEl = e.target.closest('.square');
@@ -1913,8 +2392,12 @@ class ChessUI {
     this._cancelDrag();
 
     if (st.dragging) {
+      let handled = false;
       if (dropSq >= 0 && dropSq !== st.fromSq) {
-        this._attemptMoveTo(st.fromSq, dropSq);
+        handled = this._attemptMoveTo(st.fromSq, dropSq);
+      }
+      if (!handled) {
+        this._clearSelection();
       }
     } else if (st.wasAlreadySelected) {
       // Clean second click on same piece deselects it
@@ -1937,7 +2420,14 @@ class ChessUI {
 
   _handleSquareTap(sq) {
     if (document.body.dataset.state !== 'playing') return;
-    if (this.engine.turn !== this.playerColor || this.aiTimer || this.isAnimatingLaser) return;
+    if (
+      this.engine.turn !== this.playerColor ||
+      this.aiTimer ||
+      this.isAnimatingLaser ||
+      this.isAnimatingSandevistan
+    ) {
+      return;
+    }
 
     const piece = this.engine.board[sq];
     const isOwnPiece = piece !== EMPTY && (piece > 0 ? WHITE : BLACK) === this.playerColor;
@@ -1976,11 +2466,13 @@ class ChessUI {
   }
 
   _clearSelection() {
-    if (this.selectedSq >= 0) {
-      this.squareEls[this.selectedSq].classList.remove('is-selected');
-    }
-    for (const m of this.legalTargets) {
-      this.squareEls[m.to].classList.remove('is-legal-empty', 'is-legal-capture');
+    for (let sq = 0; sq < 64; sq++) {
+      this.squareEls[sq].classList.remove(
+        'is-selected',
+        'is-legal-empty',
+        'is-legal-capture',
+        'is-drop-hover'
+      );
     }
     this.selectedSq = -1;
     this.legalTargets = [];
@@ -2014,6 +2506,7 @@ class ChessUI {
   _closePromoModal() {
     this.elPromoModal.hidden = true;
     this.pendingPromoMove = null;
+    this._clearSelection();
   }
 
   _executePlayerMove(move) {
@@ -2028,6 +2521,11 @@ class ChessUI {
     if (lastEntry) lastEntry.rating = rating;
 
     this._clearSelection();
+    if (this.clockState.enabled) {
+      this._tickClock();
+      if (document.body.dataset.state !== 'playing') return;
+      addClockIncrement(this.clockState, this.playerColor);
+    }
     this.lastMove = { from: move.from, to: move.to };
     this.lastRating = { sq: move.to, meta: rating };
 
@@ -2069,14 +2567,27 @@ class ChessUI {
 
   _performAIMove() {
     const statusBefore = this.engine.getGameStatus();
-    if (statusBefore.over) return;
+    if (statusBefore.over || document.body.dataset.state !== 'playing') return;
 
-    const choice = ChessAI.findBestMove(this.engine, this.difficulty);
+    const botColor = -this.playerColor;
+
+    if (this.coachId === 'boss') {
+      this._performSandevistanTurn(botColor);
+      return;
+    }
+
+    const choice = ChessAI.findBestMove(this.engine, this.difficulty, this.coachId);
     if (!choice || !choice.move) return;
 
     const result = this.engine.applyMove(choice.move);
     if (!result) return;
 
+    this._clearSelection();
+    if (this.clockState.enabled) {
+      this._tickClock();
+      if (document.body.dataset.state !== 'playing') return;
+      addClockIncrement(this.clockState, botColor);
+    }
     this.lastMove = { from: choice.move.from, to: choice.move.to };
     if (this.lastRating && this.lastRating.sq === choice.move.to) {
       this.lastRating = null;
@@ -2089,27 +2600,272 @@ class ChessUI {
       return;
     }
 
-    // Evil Levy ~45% chance to fire a laser beam after his move!
+    // Gothamchess ~45% chance to fire a laser beam after his move!
     if (this.coachId === 'levy' && Math.random() < 0.45) {
       this._triggerEvilLevyLaser();
     }
   }
 
-  _triggerEvilLevyLaser() {
-    const botColor = -this.playerColor;
-    const targets = [];
-    for (let sq = 0; sq < 64; sq++) {
-      const p = this.engine.board[sq];
-      if (p !== EMPTY && Math.abs(p) !== 6) {
-        // Ensure vaporizing this piece doesn't leave the bot's own king in check
-        this.engine.board[sq] = EMPTY;
-        const exposesBotKing = this.engine.inCheck(botColor);
-        this.engine.board[sq] = p;
-        if (!exposesBotKing) {
-          targets.push(sq);
+  _performSandevistanTurn(botColor) {
+    const combo = ChessAI.findSandevistanDoubleMove(this.engine);
+    if (!combo || !combo.move1) return;
+
+    const willDoubleMove = Boolean(combo.move2);
+    this._clearSelection();
+    this.isAnimatingSandevistan = true;
+    this.elBoardStage.classList.add('is-sandevistan-active');
+    this.sound.play('sandevistan');
+
+    this._executeBossMoveStep(
+      combo.move1,
+      { keepTurn: willDoubleMove, addIncrement: !willDoubleMove },
+      botColor,
+      (result1) => {
+        if (!result1 || result1.status.over || !willDoubleMove) {
+          this.isAnimatingSandevistan = false;
+          this.sandyCleanupTimer = setTimeout(() => {
+            this.sandyCleanupTimer = null;
+            this.elBoardStage.classList.remove('is-sandevistan-active');
+          }, 520);
+          if (result1 && result1.status.over) {
+            this._handleGameOver(result1.status);
+          }
+          return;
+        }
+
+        this.sandyTimer = setTimeout(() => {
+          this.sandyTimer = null;
+          if (document.body.dataset.state !== 'playing' || this.coachId !== 'boss') {
+            this.isAnimatingSandevistan = false;
+            this.elBoardStage.classList.remove('is-sandevistan-active');
+            return;
+          }
+
+          const legalNow = this.engine.getLegalMoves(false);
+          let move2 = legalNow.find(
+            (m) =>
+              m.from === combo.move2.from &&
+              m.to === combo.move2.to &&
+              (m.promo || 0) === (combo.move2.promo || 0)
+          );
+          if (!move2) {
+            const fallback = ChessAI.findBestMove(this.engine, 'smart', 'boss');
+            move2 = fallback ? fallback.move : null;
+          }
+          if (!move2) {
+            this.isAnimatingSandevistan = false;
+            this.elBoardStage.classList.remove('is-sandevistan-active');
+            return;
+          }
+
+          this._executeBossMoveStep(
+            move2,
+            { isSandevistanSecond: true, addIncrement: true },
+            botColor,
+            (result2) => {
+              this.isAnimatingSandevistan = false;
+              this.sandyCleanupTimer = setTimeout(() => {
+                this.sandyCleanupTimer = null;
+                this.elBoardStage.classList.remove('is-sandevistan-active');
+              }, 450);
+
+              if (result2 && result2.status.over) {
+                this._handleGameOver(result2.status);
+              }
+            }
+          );
+        }, 380);
+      }
+    );
+  }
+
+  _executeBossMoveStep(move, stepOptions, botColor, onComplete) {
+    const isCapture = this.engine.board[move.to] !== EMPTY || Boolean(move.isEp);
+
+    const finalizeMove = (bossWeapon = null) => {
+      if (document.body.dataset.state !== 'playing' || this.coachId !== 'boss') {
+        this.isAnimatingSandevistan = false;
+        this.elBoardStage.classList.remove('is-sandevistan-active');
+        return;
+      }
+
+      const result = this.engine.applyMove(move, null, {
+        keepTurn: Boolean(stepOptions.keepTurn),
+        isSandevistanSecond: Boolean(stepOptions.isSandevistanSecond),
+        bossWeapon,
+      });
+      if (!result) {
+        onComplete(null);
+        return;
+      }
+
+      this._spawnSandevistanAfterimages(result.move.from, result.move.to, result.movedPiece);
+
+      if (this.clockState.enabled) {
+        this._tickClock();
+        if (document.body.dataset.state !== 'playing') return;
+        if (stepOptions.addIncrement || result.status.over) {
+          addClockIncrement(this.clockState, botColor);
         }
       }
+
+      this.lastMove = { from: result.move.from, to: result.move.to };
+      if (this.lastRating && this.lastRating.sq === result.move.to) {
+        this.lastRating = null;
+      }
+      this._playMoveSound(result);
+      this._renderAll();
+      onComplete(result);
+    };
+
+    if (!isCapture) {
+      finalizeMove(null);
+      return;
     }
+
+    const weapon = chooseBossGunWeapon();
+    const victimSq = getCaptureVictimSquare(move, botColor);
+    const shootDuration = weapon === 'smg' ? 420 : 350;
+
+    if (victimSq >= 0 && this.squareEls[victimSq]) {
+      this.shotTargetSq = victimSq;
+      this.squareEls[victimSq].classList.add('is-shot-target');
+    }
+    this._renderBossGunShot(move.from, victimSq >= 0 ? victimSq : move.to, weapon);
+    this.sound.play(weapon);
+
+    this.bossShootTimer = setTimeout(() => {
+      this.bossShootTimer = null;
+      if (this.shotTargetSq >= 0 && this.squareEls[this.shotTargetSq]) {
+        this.squareEls[this.shotTargetSq].classList.remove('is-shot-target');
+      }
+      this.shotTargetSq = -1;
+      if (this.elGunGroup) {
+        this.elGunGroup.innerHTML = '';
+      }
+      finalizeMove(weapon);
+    }, shootDuration);
+  }
+
+  _renderBossGunShot(fromSq, victimSq, weapon) {
+    if (!this.elGunGroup) return;
+    const flipped = this.isFlipped();
+    const sqCenter = (sq) => {
+      const r = sq >> 3;
+      const c = sq & 7;
+      const vr = flipped ? 7 - r : r;
+      const vc = flipped ? 7 - c : c;
+      return { x: vc * 100 + 50, y: vr * 100 + 50 };
+    };
+
+    const fromPt = sqCenter(fromSq);
+    const toPt = sqCenter(victimSq);
+    const dx = toPt.x - fromPt.x;
+    const dy = toPt.y - fromPt.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    const gunX = fromPt.x + ux * 20;
+    const gunY = fromPt.y + uy * 20;
+    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const flipY = Math.abs(angleDeg) > 90 ? -1 : 1;
+    const muzzleDist = weapon === 'smg' ? 46 : 36;
+    const muzzleX = gunX + ux * muzzleDist;
+    const muzzleY = gunY + uy * muzzleDist;
+
+    const gunSvgBody =
+      weapon === 'smg'
+        ? `<g class="gun-recoil-smg" data-weapon="smg">` +
+            `<rect x="-26" y="-8" width="12" height="5" rx="1.5" fill="#4b5563" stroke="#090d14" stroke-width="1.6"/>` +
+            `<rect x="-15" y="-12" width="44" height="14" rx="3" fill="#232a36" stroke="#090d14" stroke-width="2"/>` +
+            `<rect x="29" y="-9" width="17" height="7" rx="1.5" fill="#374151" stroke="#090d14" stroke-width="1.8"/>` +
+            `<rect x="-11" y="-16" width="14" height="4" rx="1.2" fill="#00f0ff" stroke="#090d14" stroke-width="1.2"/>` +
+            `<path d="M8,2 L16,2 L20,22 L11,23 Z" fill="#181d26" stroke="#090d14" stroke-width="1.8"/>` +
+            `<path d="M-12,2 L-4,2 L-8,18 L-16,17 Z" fill="#1f2937" stroke="#090d14" stroke-width="1.8"/>` +
+            `<rect x="20" y="-6" width="6" height="3" rx="1" fill="#ff2a6d"/>` +
+          `</g>`
+        : `<g class="gun-recoil-pistol" data-weapon="pistol">` +
+            `<rect x="-14" y="-12" width="44" height="11" rx="2.5" fill="#28313e" stroke="#090d14" stroke-width="2"/>` +
+            `<rect x="30" y="-9" width="6" height="5" rx="1" fill="#4b5563" stroke="#090d14" stroke-width="1.4"/>` +
+            `<rect x="-10" y="-15" width="7" height="3" rx="1" fill="#00f0ff"/>` +
+            `<rect x="22" y="-15" width="4" height="3" rx="1" fill="#ff2a6d"/>` +
+            `<path d="M-13,-1 L-2,-1 L-6,20 L-16,18 Z" fill="#1b2029" stroke="#090d14" stroke-width="2"/>` +
+            `<path d="M-1,-1 L9,-1 L7,7 L-2,7 Z" fill="none" stroke="#090d14" stroke-width="1.8"/>` +
+          `</g>`;
+
+    const shotOffsets = weapon === 'smg' ? [0, 62, 124, 186, 248] : [0, 145];
+    const px = -uy;
+    const py = ux;
+
+    let fxHtml = '';
+    shotOffsets.forEach((delay, idx) => {
+      const spread = weapon === 'smg' ? ((idx % 3) - 1) * 7 : (idx === 0 ? -3 : 3);
+      const hitX = toPt.x + px * spread;
+      const hitY = toPt.y + py * spread;
+      fxHtml +=
+        `<line class="bullet-tracer" x1="${muzzleX.toFixed(1)}" y1="${muzzleY.toFixed(1)}" ` +
+        `x2="${hitX.toFixed(1)}" y2="${hitY.toFixed(1)}" stroke="${weapon === 'smg' ? '#fde047' : '#fb923c'}" ` +
+        `stroke-width="${weapon === 'smg' ? 3.5 : 4.5}" style="animation-delay:${delay}ms"/>`;
+      fxHtml +=
+        `<polygon class="gun-muzzle-flash" points="${(muzzleX + ux * 18).toFixed(1)},${(muzzleY + uy * 18).toFixed(1)} ` +
+        `${(muzzleX + px * 9).toFixed(1)},${(muzzleY + py * 9).toFixed(1)} ` +
+        `${(muzzleX - px * 9).toFixed(1)},${(muzzleY - py * 9).toFixed(1)}" ` +
+        `fill="#fef08a" style="animation-delay:${delay}ms"/>`;
+      fxHtml +=
+        `<circle class="bullet-impact-spark" cx="${hitX.toFixed(1)}" cy="${hitY.toFixed(1)}" r="${weapon === 'smg' ? 12 : 16}" ` +
+        `fill="none" stroke="#ff3b5c" stroke-width="4" style="animation-delay:${delay + 30}ms"/>`;
+      fxHtml +=
+        `<rect class="bullet-shell" x="${(gunX - ux * 4).toFixed(1)}" y="${(gunY - 12).toFixed(1)}" ` +
+        `width="6" height="3" rx="1" fill="#facc15" style="animation-delay:${delay}ms"/>`;
+    });
+
+    this.elGunGroup.innerHTML =
+      fxHtml +
+      `<g class="gun-sprite" transform="translate(${gunX.toFixed(1)}, ${gunY.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(1, ${flipY})">${gunSvgBody}</g>`;
+  }
+
+  _spawnSandevistanAfterimages(fromSq, toSq, piece) {
+    if (!piece || !this.elSandevistanLayer) return;
+    const flipped = this.isFlipped();
+    const r1 = fromSq >> 3;
+    const c1 = fromSq & 7;
+    const r2 = toSq >> 3;
+    const c2 = toSq & 7;
+    const vr1 = flipped ? 7 - r1 : r1;
+    const vc1 = flipped ? 7 - c1 : c1;
+    const vr2 = flipped ? 7 - r2 : r2;
+    const vc2 = flipped ? 7 - c2 : c2;
+
+    const svg = PIECE_SVGS[piece];
+    const steps = 5;
+    const frag = document.createDocumentFragment();
+    const created = [];
+
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      const col = vc1 + (vc2 - vc1) * t;
+      const row = vr1 + (vr2 - vr1) * t;
+      const ghost = document.createElement('div');
+      ghost.className = `sandy-ghost sandy-tint-${i}`;
+      ghost.style.left = `${col * 12.5}%`;
+      ghost.style.top = `${row * 12.5}%`;
+      ghost.style.animationDelay = `${i * 38}ms`;
+      ghost.innerHTML = svg;
+      frag.appendChild(ghost);
+      created.push(ghost);
+    }
+
+    this.elSandevistanLayer.appendChild(frag);
+    setTimeout(() => {
+      for (const el of created) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+    }, 950);
+  }
+
+  _triggerEvilLevyLaser() {
+    const targets = getEvilLevyLaserTargets(this.engine, this.playerColor);
     if (targets.length === 0) return;
 
     const targetSq = targets[Math.floor(Math.random() * targets.length)];
@@ -2185,6 +2941,8 @@ class ChessUI {
   }
 
   _showGameOver(title, reason) {
+    this._stopClock();
+    this._clearSelection();
     document.body.dataset.state = 'gameover';
     this.elGameOverTitle.textContent = title;
     this.elGameOverReason.textContent = reason;
@@ -2202,17 +2960,25 @@ class ChessUI {
     const coach = COACHES[this.coachId];
     this.elCoachTitle.textContent = coach.name;
     this.elCoachTagline.textContent = coach.tagline;
-    this.elCoachAvatarFrame.classList.remove('is-fallback');
-    this.elCoachAvatarImg.src = coach.avatar;
-    this.elCoachAvatarImg.alt = `${coach.name} coach portrait`;
-    this.elCoachAvatarFallback.innerHTML = COACH_FALLBACK_SVGS[this.coachId];
-
     this.elOpponentName.textContent = coach.name;
     this.elOpponentSub.textContent = coach.stripSub;
-    this.elOpponentAvatarFrame.classList.remove('is-fallback');
-    this.elOpponentAvatarImg.src = coach.avatar;
-    this.elOpponentAvatarImg.alt = `${coach.name} avatar`;
-    this.elOpponentAvatarFallback.innerHTML = COACH_FALLBACK_SVGS[this.coachId];
+
+    if (!coach.avatar) {
+      this.elCoachAvatarFrame.hidden = true;
+      this.elOpponentAvatarFrame.hidden = true;
+    } else {
+      this.elCoachAvatarFrame.hidden = false;
+      this.elCoachAvatarFrame.classList.remove('is-fallback');
+      this.elCoachAvatarImg.src = coach.avatar;
+      this.elCoachAvatarImg.alt = `${coach.name} coach portrait`;
+      this.elCoachAvatarFallback.innerHTML = COACH_FALLBACK_SVGS[this.coachId];
+
+      this.elOpponentAvatarFrame.hidden = false;
+      this.elOpponentAvatarFrame.classList.remove('is-fallback');
+      this.elOpponentAvatarImg.src = coach.avatar;
+      this.elOpponentAvatarImg.alt = `${coach.name} avatar`;
+      this.elOpponentAvatarFallback.innerHTML = COACH_FALLBACK_SVGS[this.coachId];
+    }
   }
 
   _updatePlayerHeaders() {
@@ -2233,6 +2999,8 @@ class ChessUI {
     const flipped = this.isFlipped();
     const status = this.engine.getGameStatus();
     const checkedKingSq = status.inCheck ? this.engine.findKing(this.engine.turn) : -1;
+    const isBossMode = this.coachId === 'boss';
+    const botColor = -this.playerColor;
 
     for (let sq = 0; sq < 64; sq++) {
       const r = sq >> 3;
@@ -2260,6 +3028,8 @@ class ChessUI {
         this.squarePieceCache[sq] = piece;
         this.pieceWrapEls[sq].innerHTML = piece === EMPTY ? '' : PIECE_SVGS[piece];
       }
+      const isSandyPiece = isBossMode && piece !== EMPTY && (piece > 0 ? WHITE : BLACK) === botColor;
+      el.classList.toggle('is-sandy-piece', isSandyPiece);
 
       // Accessible square label
       const pieceDesc =
@@ -2387,7 +3157,13 @@ class ChessUI {
     const ratingTag = entry.rating
       ? `<span class="move-rating-tag" title="${entry.rating.label}">${entry.rating.symbol}</span>`
       : '';
-    return `<span class="move-cell"><span>${entry.san}</span>${ratingTag}</span>`;
+    const sandyTag = entry.isSandevistan
+      ? `<span class="move-sandy-tag" title="Sandevistan">⚡</span>`
+      : '';
+    const weaponTag = entry.bossWeapon
+      ? `<span class="move-weapon-tag" title="Shot down with ${entry.bossWeapon.toUpperCase()}">${entry.bossWeapon.toUpperCase()}</span>`
+      : '';
+    return `<span class="move-cell"><span>${entry.san}</span>${ratingTag}${sandyTag}${weaponTag}</span>`;
   }
 
   _renderStatusText() {
@@ -2416,6 +3192,32 @@ class ChessUI {
     this.elOpponentTurn.classList.toggle('active', isBotTurn);
 
     this.elBtnOfferDraw.disabled = isOver;
+    this._renderClocks();
+  }
+
+  _renderClocks() {
+    if (!this.clockState.enabled) {
+      this.elPlayerClock.hidden = true;
+      this.elOpponentClock.hidden = true;
+      return;
+    }
+    this.elPlayerClock.hidden = false;
+    this.elOpponentClock.hidden = false;
+
+    const isOver = document.body.dataset.state === 'gameover';
+    const isPlayerTurn = !isOver && this.engine.turn === this.playerColor;
+    const isBotTurn = !isOver && this.engine.turn !== this.playerColor;
+
+    const playerMs = this.playerColor === WHITE ? this.clockState.whiteMs : this.clockState.blackMs;
+    const botMs = this.playerColor === WHITE ? this.clockState.blackMs : this.clockState.whiteMs;
+
+    this.elPlayerClock.textContent = formatClockTime(playerMs);
+    this.elPlayerClock.classList.toggle('active', isPlayerTurn);
+    this.elPlayerClock.classList.toggle('low-time', playerMs <= 20000);
+
+    this.elOpponentClock.textContent = formatClockTime(botMs);
+    this.elOpponentClock.classList.toggle('active', isBotTurn);
+    this.elOpponentClock.classList.toggle('low-time', botMs <= 20000);
   }
 }
 
@@ -2448,6 +3250,14 @@ if (typeof globalThis !== 'undefined') {
     ChessAI,
     classifyPlayerMove,
     evaluateDrawOffer,
+    getEvilLevyLaserTargets,
+    chooseBossGunWeapon,
+    getCaptureVictimSquare,
+    parseTimeControl,
+    createClockState,
+    formatClockTime,
+    stepClock,
+    addClockIncrement,
     COACHES,
     RATING_META,
   };
