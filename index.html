@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offline Chess vs. AI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>Offline Chess vs. AI</h1>
+  <div id="status">Your turn (White)</div>
+
+  <div class="board-container">
+    <div id="board"></div>
+    <div id="promoModal" class="promo-modal hidden">
+      <div class="promo-box">
+        <div class="promo-title">Promote Pawn</div>
+        <div id="promoChoices" class="promo-choices"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="dragGhost"></div>
+  <div class="bot-msg" id="botMsg">Bot: "Good luck! Drag or click a piece to move."</div>
+
+  <div class="controls">
+    <select id="sideSelect" onchange="changeSide()">
+      <option value="w" selected>Play: White</option>
+      <option value="b">Play: Black</option>
+    </select>
+    <select id="depth">
+      <option value="1">AI: Casual</option>
+      <option value="2" selected>AI: Smart</option>
+      <option value="3">AI: Master</option>
+    </select>
+    <button onclick="resetGame()">New Game</button>
+    <button onclick="undoMove()">Undo</button>
+    <button class="btn-draw" id="drawBtn" onclick="offerDraw()">Offer Draw</button>
+    <button id="soundBtn" onclick="toggleSound()">Sound: ON</button>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
