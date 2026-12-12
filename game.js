@@ -2424,9 +2424,16 @@ class ChessUI {
    ========================================================================== */
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  window.addEventListener('DOMContentLoaded', () => {
-    window.__chessUI = new ChessUI();
-  });
+  const bootChess = () => {
+    if (!window.__chessUI) {
+      window.__chessUI = new ChessUI();
+    }
+  };
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', bootChess);
+  } else {
+    bootChess();
+  }
 }
 
 if (typeof globalThis !== 'undefined') {
