@@ -16,7 +16,7 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="style.css" />
-    <script defer src="game.js?v=10"></script>
+    <script defer src="game.js?v=11"></script>
   </head>
   <body data-state="playing">
     <main class="app-shell">
@@ -73,6 +73,16 @@
               </filter>
             </defs>
             <g id="laser-group" class="laser-group"></g>
+          </svg>
+
+          <svg
+            class="hint-overlay"
+            id="hint-overlay"
+            viewBox="0 0 800 800"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <g id="hint-group" class="hint-group"></g>
           </svg>
 
           <div class="sandevistan-layer" id="sandevistan-layer" aria-hidden="true"></div>
@@ -331,6 +341,53 @@
             >
               Sound: ON
             </button>
+            <button
+              type="button"
+              class="btn btn-help is-full-span"
+              id="btn-ask-help"
+              aria-expanded="false"
+              aria-controls="help-menu"
+            >
+              Ask Help
+            </button>
+            <button
+              type="button"
+              class="btn btn-laser"
+              id="btn-player-laser"
+              hidden
+            >
+              Fire Laser
+            </button>
+          </div>
+
+          <div class="help-menu" id="help-menu" hidden>
+            <div class="help-menu-header">
+              <span class="control-label" id="help-menu-title">Choose Helper Bot</span>
+              <span class="help-lock-note" id="help-status-text">Select a bot for green move hints</span>
+            </div>
+            <div class="help-bot-list" role="group" aria-label="Available helper bots">
+              <button type="button" class="help-bot-option" id="help-bot-mittens" data-helper="mittens">
+                <img src="mittens.png" alt="" class="help-bot-thumb" referrerpolicy="no-referrer" />
+                <span class="help-bot-meta">
+                  <strong>Mittens</strong>
+                  <span>Uses current AI level</span>
+                </span>
+              </button>
+              <button type="button" class="help-bot-option" id="help-bot-levy" data-helper="levy">
+                <img src="evil-levy.png" alt="" class="help-bot-thumb" referrerpolicy="no-referrer" />
+                <span class="help-bot-meta">
+                  <strong>Gothamchess</strong>
+                  <span>2400 IM · +Laser Ability</span>
+                </span>
+              </button>
+              <button type="button" class="help-bot-option" id="help-bot-fischer" data-helper="fischer">
+                <img src="bobby-fischer.jpg" alt="" class="help-bot-thumb" referrerpolicy="no-referrer" />
+                <span class="help-bot-meta">
+                  <strong>Bobby Fischer</strong>
+                  <span>2785 GM · Classical Book</span>
+                </span>
+              </button>
+            </div>
           </div>
         </section>
 
