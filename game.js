@@ -1154,6 +1154,7 @@ class ChessEngine {
       piece,
       actor,
       effect: options.effect || 'laser',
+      reflected: Boolean(options.reflected),
       prevBoard,
       prevCastling,
       prevEp,
@@ -1195,7 +1196,7 @@ class ChessEngine {
     };
   }
 
-  applyHelperAbility(targetSquares, effect) {
+  applyHelperAbility(targetSquares, effect, options = {}) {
     if (!Array.isArray(targetSquares) || targetSquares.length === 0) return null;
     if (effect !== 'handcannon' && effect !== 'knife') return null;
 
@@ -1209,7 +1210,11 @@ class ChessEngine {
           sq >= 64 ||
           piece === EMPTY ||
           Math.abs(piece) === 6 ||
-          (piece > 0 ? WHITE : BLACK) === this.turn
+          (
+            (piece > 0 ? WHITE : BLACK) === this.turn &&
+            effect !== 'handcannon' &&
+            sq !== options.reflectedSq
+          )
         );
       })
     ) {
@@ -1228,6 +1233,7 @@ class ChessEngine {
       piece: this.board[sq],
       actor: 'player',
       effect,
+      reflected: sq === options.reflectedSq,
     }));
 
     for (const sq of targets) {
@@ -2044,39 +2050,70 @@ function shouldFireBossHandcannon(piece, rng = Math.random) {
   return (Math.abs(piece) === WR || Math.abs(piece) === WQ) && rng() < BOSS_HANDCANNON_CHANCE;
 }
 
-function getBossHandcannonTargets(engine, bossColor, rng = Math.random) {
+function getBossHandcannonShot(engine, bossColor, fromSq, rng = Math.random) {
+  const shooter = engine.board[fromSq];
+  if (
+    shooter === EMPTY ||
+    (shooter > 0 ? WHITE : BLACK) !== bossColor ||
+    ![4, 5].includes(Math.abs(shooter))
+  ) {
+    return null;
+  }
+
+  const dirs = Math.abs(shooter) === WR ? ROOK_DIRS : QUEEN_DIRS;
   const candidates = [];
-  for (let sq = 0; sq < 64; sq++) {
-    const piece = engine.board[sq];
-    if (piece !== EMPTY && Math.abs(piece) !== 6 && (piece > 0 ? WHITE : BLACK) !== bossColor) {
-      candidates.push(sq);
+  for (const [dr, dc] of dirs) {
+    const path = [];
+    for (let distance = 1; distance <= 4; distance++) {
+      const row = (fromSq >> 3) + dr * distance;
+      const col = (fromSq & 7) + dc * distance;
+      if (row < 0 || row > 7 || col < 0 || col > 7) break;
+      const sq = (row << 3) | col;
+      const piece = engine.board[sq];
+      if (Math.abs(piece) === 6) break;
+      path.push(sq);
+      if (piece !== EMPTY && (piece > 0 ? WHITE : BLACK) !== bossColor) {
+        candidates.push({ path: [...path], targetSq: sq });
+      }
     }
   }
 
-  for (let i = candidates.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-  }
-
-  const targets = [];
-  const removedPieces = [];
-  for (const sq of candidates) {
-    const piece = engine.board[sq];
-    engine.board[sq] = EMPTY;
-    if (engine.inCheck(bossColor)) {
-      engine.board[sq] = piece;
-      continue;
+  const validShots = candidates.filter((candidate) => {
+    const impactSquares = [];
+    let queenSq = -1;
+    for (const sq of candidate.path) {
+      const piece = engine.board[sq];
+      if (piece === EMPTY) continue;
+      if (Math.abs(piece) === WQ) {
+        queenSq = sq;
+        break;
+      }
+      impactSquares.push(sq);
     }
 
-    targets.push(sq);
-    removedPieces.push({ sq, piece });
-    if (targets.length === 3) break;
-  }
+    const reflected = queenSq >= 0;
+    if (reflected) {
+      for (let i = candidate.path.indexOf(queenSq) - 1; i >= 0; i--) {
+        const sq = candidate.path[i];
+        if (engine.board[sq] !== EMPTY && !impactSquares.includes(sq)) impactSquares.push(sq);
+      }
+      if (!impactSquares.includes(fromSq)) impactSquares.push(fromSq);
+    }
 
-  for (const { sq, piece } of removedPieces) {
-    engine.board[sq] = piece;
-  }
-  return targets;
+    const removed = impactSquares.map((sq) => [sq, engine.board[sq]]);
+    for (const [sq] of removed) engine.board[sq] = EMPTY;
+    const leavesKingSafe = !engine.inCheck(bossColor);
+    for (const [sq, piece] of removed) engine.board[sq] = piece;
+    if (!leavesKingSafe) return false;
+
+    candidate.impactSquares = impactSquares;
+    candidate.queenSq = queenSq;
+    candidate.reflected = reflected;
+    return true;
+  });
+
+  if (!validShots.length) return null;
+  return validShots[Math.floor(rng() * validShots.length)];
 }
 
 function getCaptureVictimSquare(move, moverColor) {
@@ -3332,25 +3369,25 @@ class ChessUI {
   }
 
   _fireBossHandcannon(fromSq, botColor, onComplete) {
-    const targets = getBossHandcannonTargets(this.engine, botColor);
-    if (targets.length === 0) {
+    const shot = getBossHandcannonShot(this.engine, botColor, fromSq);
+    if (!shot) {
       onComplete(null);
       return;
     }
 
     this.isAnimatingSandevistan = true;
-    this.shotTargetSqs = targets;
-    for (const sq of targets) {
+    this.shotTargetSqs = shot.impactSquares;
+    for (const sq of shot.impactSquares) {
       this.squareEls[sq].classList.add('is-shot-target');
     }
-    this._renderBossGunShot(fromSq, targets, 'handcannon');
+    this._renderBossGunShot(fromSq, shot, 'handcannon');
     this.sound.play('rocketfire');
 
     this.bossShootTimer = setTimeout(() => {
       this.bossShootTimer = null;
       if (this.elGunGroup) this.elGunGroup.innerHTML = '';
-      this._renderBossExplosions(targets);
-      this._scheduleBossExplosionSounds(targets.length);
+      this._renderBossExplosions(shot.impactSquares, shot.reflected ? fromSq : -1);
+      this._scheduleBossExplosionSounds(shot.impactSquares.length);
       this.elBoardStage.classList.add('shake');
 
       this.bossShootTimer = setTimeout(() => {
@@ -3363,21 +3400,25 @@ class ChessUI {
         this.elBoardStage.classList.remove('shake');
 
         let finalStatus = null;
-        for (const sq of targets) {
+        for (const sq of shot.impactSquares) {
           if (this.lastRating && this.lastRating.sq === sq) {
             this.lastRating = null;
           }
-          const result = this.engine.vaporizeSquare(sq, { actor: 'bot', effect: 'handcannon' });
+          const result = this.engine.vaporizeSquare(sq, {
+            actor: 'bot',
+            effect: 'handcannon',
+            reflected: shot.reflected && sq === fromSq,
+          });
           if (result) finalStatus = result.status;
         }
         this._syncHelpUI();
         this._renderAll();
         onComplete(finalStatus);
       }, 520);
-    }, 480);
+    }, shot.reflected ? 800 : 480);
   }
 
-  _renderBossExplosions(targets) {
+  _renderBossExplosions(targets, minecraftDeathSq = -1) {
     const flipped = this.isFlipped();
     this.elGunGroup.innerHTML = targets.map((sq, index) => {
       const row = sq >> 3;
@@ -3387,12 +3428,23 @@ class ChessUI {
       const x = visCol * 100 + 50;
       const y = visRow * 100 + 50;
       const delay = index * 110;
+      if (sq === minecraftDeathSq) {
+        const colors = ['#7dd3fc', '#f8fafc', '#fbbf24', '#c084fc', '#fb7185', '#34d399'];
+        const particles = Array.from({ length: 12 }, (_, particleIndex) => {
+          const dx = ((particleIndex * 37) % 70) - 35;
+          const dy = ((particleIndex * 53) % 70) - 35;
+          const size = 6 + (particleIndex % 3) * 2;
+          const color = colors[particleIndex % colors.length];
+          return `<rect class="minecraft-death-particle" x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" fill="${color}" style="--particle-x:${dx}px;--particle-y:${dy}px;animation-delay:${delay}ms"/>`;
+        }).join('');
+        return `<g transform="translate(${x} ${y})">${particles}</g>`;
+      }
       return (
         `<g transform="translate(${x} ${y})"><g class="boss-explosion" style="animation-delay:${delay}ms">` +
-          `<circle class="explosion-glow" r="42"/>` +
-          `<circle class="explosion-core" r="25"/>` +
-          `<path class="explosion-flame" d="M0,-36 L8,-18 L22,-23 L16,-8 L34,0 L16,8 L23,23 L7,17 L0,36 L-8,17 L-24,24 L-17,8 L-35,0 L-17,-8 L-24,-23 L-8,-17 Z"/>` +
-          `<path class="explosion-sparks" d="M0,-52 L3,-34 M37,-37 L24,-24 M52,0 L34,2 M36,38 L23,24 M0,52 L-2,34 M-38,37 L-24,24 M-52,0 L-34,-2 M-37,-38 L-24,-24"/>` +
+          `<circle class="explosion-glow" r="24"/>` +
+          `<circle class="explosion-core" r="14"/>` +
+          `<path class="explosion-flame" d="M0,-22 L5,-11 L14,-14 L10,-5 L21,0 L10,5 L14,14 L5,10 L0,22 L-5,10 L-14,14 L-10,5 L-21,0 L-10,-5 L-14,-14 L-5,-10 Z"/>` +
+          `<path class="explosion-sparks" d="M0,-32 L2,-22 M23,-23 L15,-15 M32,0 L22,1 M23,24 L15,15 M0,32 L-1,22 M-24,23 L-15,15 M-32,0 L-22,-1 M-23,-24 L-15,-15"/>` +
         `</g></g>`
       );
     }).join('');
@@ -3411,7 +3463,8 @@ class ChessUI {
 
   _renderBossGunShot(fromSq, victimSq, weapon) {
     if (!this.elGunGroup) return;
-    const targetSqs = Array.isArray(victimSq) ? victimSq : [victimSq];
+    const shot = weapon === 'handcannon' ? victimSq : null;
+    const targetSqs = shot ? shot.path : Array.isArray(victimSq) ? victimSq : [victimSq];
     const flipped = this.isFlipped();
     const sqCenter = (sq) => {
       const r = sq >> 3;
@@ -3422,7 +3475,7 @@ class ChessUI {
     };
 
     const fromPt = sqCenter(fromSq);
-    const toPt = sqCenter(targetSqs[0]);
+    const toPt = sqCenter(shot && shot.reflected ? shot.queenSq : targetSqs[targetSqs.length - 1]);
     const dx = toPt.x - fromPt.x;
     const dy = toPt.y - fromPt.y;
     const dist = Math.hypot(dx, dy) || 1;
@@ -3468,55 +3521,63 @@ class ChessUI {
             `<path d="M-1,-1 L9,-1 L7,7 L-2,7 Z" fill="none" stroke="#090d14" stroke-width="1.8"/>` +
           `</g>`;
 
-    const shotOffsets =
-      weapon === 'smg'
-        ? [0, 62, 124, 186, 248]
-        : weapon === 'knife'
-          ? [0, 75, 150, 225, 300]
-          : weapon === 'handcannon'
-            ? targetSqs.map((_, idx) => idx * 125)
-            : [0, 145];
+    const shotOffsets = weapon === 'smg' ? [0, 62, 124, 186, 248] : weapon === 'knife' ? [0, 75, 150, 225, 300] : [0, 145];
     const px = -uy;
     const py = ux;
 
     let fxHtml = '';
-    const impacts =
-      weapon === 'knife'
-        ? targetSqs.map(() => shotOffsets)
-        : weapon === 'handcannon'
-          ? targetSqs.map((_, idx) => [shotOffsets[idx]])
-          : targetSqs.map(() => shotOffsets);
-    impacts.forEach((delays, targetIdx) => {
-      const target = sqCenter(targetSqs[targetIdx]);
-      delays.forEach((delay, idx) => {
-        const spread = weapon === 'smg' ? ((idx % 3) - 1) * 7 : weapon === 'knife' ? ((idx % 2) * 6) - 3 : 0;
-        const hitX = target.x + px * spread;
-        const hitY = target.y + py * spread;
-        if (weapon === 'knife') {
-          fxHtml +=
-            `<line class="knife-slash" x1="${(hitX - 11).toFixed(1)}" y1="${(hitY + 11).toFixed(1)}" ` +
-            `x2="${(hitX + 11).toFixed(1)}" y2="${(hitY - 11).toFixed(1)}" style="animation-delay:${delay}ms"/>`;
-        } else {
-          fxHtml +=
-            `<line class="bullet-tracer" x1="${muzzleX.toFixed(1)}" y1="${muzzleY.toFixed(1)}" ` +
-            `x2="${hitX.toFixed(1)}" y2="${hitY.toFixed(1)}" stroke="${weapon === 'smg' ? '#fde047' : '#fb923c'}" ` +
-            `stroke-width="${weapon === 'smg' ? 3.5 : 4.5}" style="animation-delay:${delay}ms"/>`;
-          fxHtml +=
-            `<polygon class="gun-muzzle-flash" points="${(muzzleX + ux * 18).toFixed(1)},${(muzzleY + uy * 18).toFixed(1)} ` +
-            `${(muzzleX + px * 9).toFixed(1)},${(muzzleY + py * 9).toFixed(1)} ` +
-            `${(muzzleX - px * 9).toFixed(1)},${(muzzleY - py * 9).toFixed(1)}" ` +
-            `fill="#fef08a" style="animation-delay:${delay}ms"/>`;
-          fxHtml +=
-            `<circle class="bullet-impact-spark" cx="${hitX.toFixed(1)}" cy="${hitY.toFixed(1)}" r="${weapon === 'smg' ? 12 : weapon === 'handcannon' ? 23 : 16}" ` +
-            `fill="none" stroke="#ff3b5c" stroke-width="4" style="animation-delay:${delay + 30}ms"/>`;
-          if (weapon !== 'handcannon') {
+    if (weapon === 'handcannon') {
+      const rocketShape =
+        `<path d="M22,0 L7,-7 L9,-3 L-12,-3 L-16,0 L-12,3 L9,3 L7,7 Z" fill="#f97316" stroke="#7f1d1d" stroke-width="2"/>` +
+        `<path d="M-11,-2 L-22,-7 L-18,0 L-22,7 L-11,2 Z" fill="#facc15"/>`;
+      fxHtml =
+        `<line class="rocket-trail" x1="${muzzleX.toFixed(1)}" y1="${muzzleY.toFixed(1)}" ` +
+        `x2="${toPt.x.toFixed(1)}" y2="${toPt.y.toFixed(1)}"/>` +
+        `<g transform="translate(${muzzleX.toFixed(1)} ${muzzleY.toFixed(1)}) rotate(${angleDeg.toFixed(1)})">` +
+          `<g class="rocket-projectile" style="--rocket-distance:${Math.max(0, dist - muzzleDist)}px">` +
+          rocketShape +
+          `</g>` +
+        `</g>` +
+        (shot && shot.reflected
+          ? `<line class="rocket-trail rocket-return-trail" x1="${toPt.x.toFixed(1)}" y1="${toPt.y.toFixed(1)}" ` +
+              `x2="${fromPt.x.toFixed(1)}" y2="${fromPt.y.toFixed(1)}"/>` +
+            `<g transform="translate(${toPt.x.toFixed(1)} ${toPt.y.toFixed(1)}) rotate(${(angleDeg + 180).toFixed(1)})">` +
+              `<g class="rocket-projectile rocket-return" style="--rocket-distance:${dist.toFixed(1)}px">${rocketShape}</g>` +
+            `</g>`
+          : '');
+    }
+    if (weapon !== 'handcannon') {
+      const impacts = weapon === 'knife' ? targetSqs.map(() => shotOffsets) : targetSqs.map(() => shotOffsets);
+      impacts.forEach((delays, targetIdx) => {
+        const target = sqCenter(targetSqs[targetIdx]);
+        delays.forEach((delay, idx) => {
+          const spread = weapon === 'smg' ? ((idx % 3) - 1) * 7 : weapon === 'knife' ? ((idx % 2) * 6) - 3 : 0;
+          const hitX = target.x + px * spread;
+          const hitY = target.y + py * spread;
+          if (weapon === 'knife') {
+            fxHtml +=
+              `<line class="knife-slash" x1="${(hitX - 11).toFixed(1)}" y1="${(hitY + 11).toFixed(1)}" ` +
+              `x2="${(hitX + 11).toFixed(1)}" y2="${(hitY - 11).toFixed(1)}" style="animation-delay:${delay}ms"/>`;
+          } else {
+            fxHtml +=
+              `<line class="bullet-tracer" x1="${muzzleX.toFixed(1)}" y1="${muzzleY.toFixed(1)}" ` +
+              `x2="${hitX.toFixed(1)}" y2="${hitY.toFixed(1)}" stroke="${weapon === 'smg' ? '#fde047' : '#fb923c'}" ` +
+              `stroke-width="${weapon === 'smg' ? 3.5 : 4.5}" style="animation-delay:${delay}ms"/>`;
+            fxHtml +=
+              `<polygon class="gun-muzzle-flash" points="${(muzzleX + ux * 18).toFixed(1)},${(muzzleY + uy * 18).toFixed(1)} ` +
+              `${(muzzleX + px * 9).toFixed(1)},${(muzzleY + py * 9).toFixed(1)} ` +
+              `${(muzzleX - px * 9).toFixed(1)},${(muzzleY - py * 9).toFixed(1)}" ` +
+              `fill="#fef08a" style="animation-delay:${delay}ms"/>`;
+            fxHtml +=
+              `<circle class="bullet-impact-spark" cx="${hitX.toFixed(1)}" cy="${hitY.toFixed(1)}" r="${weapon === 'smg' ? 12 : 16}" ` +
+              `fill="none" stroke="#ff3b5c" stroke-width="4" style="animation-delay:${delay + 30}ms"/>`;
             fxHtml +=
               `<rect class="bullet-shell" x="${(gunX - ux * 4).toFixed(1)}" y="${(gunY - 12).toFixed(1)}" ` +
               `width="6" height="3" rx="1" fill="#facc15" style="animation-delay:${delay}ms"/>`;
           }
-        }
+        });
       });
-    });
+    }
 
     this.elGunGroup.innerHTML =
       fxHtml +
@@ -3696,12 +3757,23 @@ class ChessUI {
     }
 
     if (ability === 'handcannon') {
-      const targets = getBossHandcannonTargets(this.engine, this.playerColor);
-      if (targets.length === 0) return;
+      const shots = [];
+      for (let sq = 0; sq < 64; sq++) {
+        const piece = this.engine.board[sq];
+        if (
+          piece !== EMPTY &&
+          (piece > 0 ? WHITE : BLACK) === this.playerColor &&
+          (Math.abs(piece) === WR || Math.abs(piece) === WQ)
+        ) {
+          const shot = getBossHandcannonShot(this.engine, this.playerColor, sq);
+          if (shot) shots.push({ ...shot, fromSq: sq });
+        }
+      }
+      if (shots.length === 0) return;
       this.bossAbilitiesUsed.handcannon = true;
       this.helperLocked = true;
       this.isHelpMenuOpen = false;
-      this._firePlayerBossHandcannon(targets);
+      this._firePlayerBossHandcannon(shots[Math.floor(Math.random() * shots.length)]);
     }
   }
 
@@ -3737,13 +3809,13 @@ class ChessUI {
     this._animateBossHelperKnife(fromSq, sq);
   }
 
-  _completeBossHelperAbility(targets, effect) {
+  _completeBossHelperAbility(targets, effect, reflectedSq = -1) {
     const mover = this.engine.turn;
     if (this.clockState.enabled) {
       this._tickClock();
       if (document.body.dataset.state !== 'playing') return false;
     }
-    const result = this.engine.applyHelperAbility(targets, effect);
+    const result = this.engine.applyHelperAbility(targets, effect, { reflectedSq });
     if (!result) {
       this.isAnimatingSandevistan = false;
       this.elBoardStage.classList.remove('shake');
@@ -3764,33 +3836,18 @@ class ChessUI {
     return true;
   }
 
-  _firePlayerBossHandcannon(targets) {
+  _firePlayerBossHandcannon(shot) {
     this.isAnimatingSandevistan = true;
-    this.shotTargetSqs = targets;
-    for (const sq of targets) this.squareEls[sq].classList.add('is-shot-target');
-    const firingPieces = [];
-    for (let sq = 0; sq < 64; sq++) {
-      const piece = this.engine.board[sq];
-      if ((piece > 0 ? WHITE : piece < 0 ? BLACK : 0) === this.playerColor &&
-          (Math.abs(piece) === WR || Math.abs(piece) === WQ)) {
-        firingPieces.push(sq);
-      }
-    }
-    const fromSq = firingPieces.length
-      ? firingPieces[Math.floor(Math.random() * firingPieces.length)]
-      : this.engine.findKing(this.playerColor);
-    this._renderBossGunShot(
-      fromSq,
-      targets,
-      'handcannon'
-    );
+    this.shotTargetSqs = shot.impactSquares;
+    for (const sq of shot.impactSquares) this.squareEls[sq].classList.add('is-shot-target');
+    this._renderBossGunShot(shot.fromSq, shot, 'handcannon');
     this.sound.play('rocketfire');
     this._syncHelpUI();
 
     this.bossShootTimer = setTimeout(() => {
       this.bossShootTimer = null;
-      this._renderBossExplosions(targets);
-      this._scheduleBossExplosionSounds(targets.length);
+      this._renderBossExplosions(shot.impactSquares, shot.reflected ? shot.fromSq : -1);
+      this._scheduleBossExplosionSounds(shot.impactSquares.length);
       this.elBoardStage.classList.add('shake');
       this.bossShootTimer = setTimeout(() => {
         this.bossShootTimer = null;
@@ -3800,7 +3857,11 @@ class ChessUI {
         this.shotTargetSqs = [];
         this.elGunGroup.innerHTML = '';
         this.elBoardStage.classList.remove('shake');
-        this._completeBossHelperAbility(targets, 'handcannon');
+        this._completeBossHelperAbility(
+          shot.impactSquares,
+          'handcannon',
+          shot.reflected ? shot.fromSq : -1
+        );
       }, 520);
     }, 420);
   }
@@ -4315,13 +4376,15 @@ class ChessUI {
     const formatLaserRow = (laserEvent) => {
       const isPlayer = laserEvent.actor === 'player';
       const label =
-        laserEvent.effect === 'handcannon'
-          ? '💥 Handcannon destroyed'
-          : laserEvent.effect === 'knife'
-            ? '🔪 Knife stab removed'
-          : isPlayer
-            ? '⚡ Your Laser vaporized'
-            : '⚡ Laser vaporized';
+        laserEvent.reflected
+          ? '💥 Queen reflected the rocket — shooter died'
+          : laserEvent.effect === 'handcannon'
+            ? '💥 Handcannon destroyed'
+            : laserEvent.effect === 'knife'
+              ? '🔪 Knife stab removed'
+              : isPlayer
+                ? '⚡ Your Laser vaporized'
+                : '⚡ Laser vaporized';
       const cls = isPlayer ? 'move-laser-row is-player-laser' : 'move-laser-row';
       return `<div class="${cls}">${label} ${PIECE_NAMES[Math.abs(laserEvent.piece)]} on ${sqToAlg(laserEvent.sq)}</div>`;
     };
@@ -4477,7 +4540,7 @@ if (typeof globalThis !== 'undefined') {
     HELPER_BOT_IDS,
     chooseBossGunWeapon,
     shouldFireBossHandcannon,
-    getBossHandcannonTargets,
+    getBossHandcannonShot,
     isBossHelperUnlocked,
     unlockBossHelper,
     getCaptureVictimSquare,
