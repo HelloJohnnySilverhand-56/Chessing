@@ -771,6 +771,34 @@ input:focus-visible {
   animation: shell-eject 0.24s ease-out forwards;
 }
 
+.rocket-trail {
+  stroke: #fb923c;
+  stroke-width: 6;
+  stroke-linecap: round;
+  opacity: 0.55;
+  stroke-dasharray: 14 12;
+  animation: rocket-trail-fade 0.42s ease-out forwards;
+}
+
+.rocket-projectile {
+  animation: rocket-flight 0.42s cubic-bezier(0.2, 0.7, 0.35, 1) forwards;
+}
+
+.rocket-return {
+  animation-delay: 0.42s;
+  animation-duration: 0.36s;
+}
+
+.rocket-return-trail {
+  animation-delay: 0.42s;
+}
+
+.minecraft-death-particle {
+  opacity: 0;
+  shape-rendering: crispEdges;
+  animation: minecraft-death 0.58s cubic-bezier(0.15, 0.75, 0.25, 1) both;
+}
+
 .boss-explosion {
   transform-box: fill-box;
   transform-origin: center;
@@ -779,8 +807,8 @@ input:focus-visible {
 
 .explosion-glow {
   fill: #fb923c;
-  opacity: 0.72;
-  filter: blur(8px);
+  opacity: 0.52;
+  filter: blur(5px);
   transform-box: fill-box;
   transform-origin: center;
   animation: explosion-glow 0.52s ease-out both;
@@ -1700,6 +1728,35 @@ input:focus-visible {
   }
 }
 
+@keyframes rocket-flight {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: var(--rocket-distance) 0;
+  }
+}
+
+@keyframes rocket-trail-fade {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 0.08;
+  }
+}
+
+@keyframes minecraft-death {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--particle-x), var(--particle-y)) scale(0.45);
+  }
+}
+
 @keyframes explosion-glow {
   0% {
     opacity: 0;
@@ -1793,6 +1850,9 @@ input:focus-visible {
   .gun-recoil-handcannon,
   .knife-stab,
   .knife-slash,
+  .rocket-projectile,
+  .rocket-trail,
+  .minecraft-death-particle,
   .boss-explosion,
   .explosion-glow,
   .explosion-core,
