@@ -505,6 +505,25 @@ input:focus-visible {
   overflow: hidden;
 }
 
+.boss-knife-runner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12.5%;
+  height: 12.5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.boss-knife-runner svg {
+  width: 86%;
+  height: 86%;
+  filter: drop-shadow(0 0 10px rgba(248, 250, 252, 0.8));
+}
+
 .sandy-ghost {
   position: absolute;
   width: 12.5%;
@@ -750,6 +769,45 @@ input:focus-visible {
 .bullet-shell {
   opacity: 0;
   animation: shell-eject 0.24s ease-out forwards;
+}
+
+.boss-explosion {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: explosion-expand 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.explosion-glow {
+  fill: #fb923c;
+  opacity: 0.72;
+  filter: blur(8px);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: explosion-glow 0.52s ease-out both;
+}
+
+.explosion-core {
+  fill: #fef3c7;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: explosion-core 0.52s ease-out both;
+}
+
+.explosion-flame {
+  fill: #ef4444;
+  stroke: #fbbf24;
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: explosion-expand 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.explosion-sparks {
+  fill: none;
+  stroke: #fde68a;
+  stroke-width: 5;
+  stroke-linecap: round;
+  animation: explosion-sparks 0.48s ease-out both;
 }
 
 /* Modals over Board */
@@ -1160,6 +1218,20 @@ input:focus-visible {
 }
 
 .btn-laser[hidden] {
+  display: none;
+}
+
+.btn-boss-ability {
+  background: linear-gradient(135deg, rgba(251, 146, 60, 0.2), rgba(239, 68, 68, 0.16));
+  border-color: rgba(251, 146, 60, 0.48);
+  color: #fed7aa;
+}
+
+.btn-boss-ability:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(251, 146, 60, 0.32), rgba(239, 68, 68, 0.28));
+}
+
+.btn-boss-ability[hidden] {
   display: none;
 }
 
@@ -1613,6 +1685,62 @@ input:focus-visible {
   }
 }
 
+@keyframes explosion-expand {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-18deg);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1.05) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55) rotate(24deg);
+  }
+}
+
+@keyframes explosion-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  30% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes explosion-core {
+  0% {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.18);
+  }
+}
+
+@keyframes explosion-sparks {
+  0% {
+    opacity: 1;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
 @keyframes gun-flash {
   0% {
     opacity: 1;
@@ -1665,6 +1793,11 @@ input:focus-visible {
   .gun-recoil-handcannon,
   .knife-stab,
   .knife-slash,
+  .boss-explosion,
+  .explosion-glow,
+  .explosion-core,
+  .explosion-flame,
+  .explosion-sparks,
   .gun-muzzle-flash,
   .bullet-tracer,
   .bullet-impact-spark,
