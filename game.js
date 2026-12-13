@@ -227,8 +227,9 @@ class SoundFX {
         };
         Object.entries(this.customSounds).forEach(([type, src]) => {
           const audio = new Audio();
-          audio.preload = 'none';
+          audio.preload = 'auto';
           audio.src = src;
+          audio.load();
           this.customSounds[type] = audio;
         });
       }
@@ -344,9 +345,13 @@ class SoundFX {
 
     const customSound = this.customSounds[type];
     if (customSound) {
+      if (customSound.readyState < 2) {
+        this._playSynth(type);
+        return;
+      }
       try {
-        const playback = customSound.cloneNode();
-        const playPromise = playback.play();
+        customSound.currentTime = 0;
+        const playPromise = customSound.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => this._playSynth(type));
         }
@@ -2331,6 +2336,7 @@ class ChessUI {
     this.elBtnOfferDraw = document.getElementById('btn-offer-draw');
     this.elBtnSound = document.getElementById('btn-sound');
     this.elBtnAskHelp = document.getElementById('btn-ask-help');
+    this.elBtnChooseHelper = document.getElementById('btn-choose-helper');
     this.elBtnPlayerLaser = document.getElementById('btn-player-laser');
     this.elBtnBossHandcannon = document.getElementById('btn-boss-handcannon');
     this.elBtnBossKnife = document.getElementById('btn-boss-knife');
@@ -2504,7 +2510,8 @@ class ChessUI {
     this.elBtnSound.addEventListener('click', () => this.toggleSound());
 
     // Ask Help & Gothamchess helper Laser
-    this.elBtnAskHelp.addEventListener('click', () => this.toggleHelpMenu());
+    this.elBtnAskHelp.addEventListener('click', () => this.requestHelp());
+    this.elBtnChooseHelper.addEventListener('click', () => this.toggleHelpMenu());
     this.elBtnPlayerLaser.addEventListener('click', () => this.togglePlayerLaserTargeting());
     this.elBtnBossHandcannon.addEventListener('click', () => this._useBossHelperAbility('handcannon'));
     this.elBtnBossKnife.addEventListener('click', () => this._useBossHelperAbility('knife'));
@@ -3693,6 +3700,27 @@ class ChessUI {
     this._renderBoardHints();
   }
 
+  requestHelp() {
+    if (
+      document.body.dataset.state !== 'playing' ||
+      this.engine.turn !== this.playerColor ||
+      this.aiTimer ||
+      this.isAnimatingLaser ||
+      this.isAnimatingSandevistan
+    ) {
+      return;
+    }
+
+    if (!this.helperBotId) {
+      this.helperBotId =
+        this.coachId === 'boss' && !isBossHelperUnlocked() ? 'mittens' : this.coachId;
+    }
+    this.isHelpMenuOpen = false;
+    this._computeAndShowRecommendation();
+    this._syncHelpUI();
+    this._renderBoardHints();
+  }
+
   selectHelperBot(helperId) {
     if (!HELPER_BOT_IDS.includes(helperId)) return;
     if (helperId === 'boss' && !isBossHelperUnlocked()) return;
@@ -3885,9 +3913,9 @@ class ChessUI {
     runner.style.transform = `translate(${from.col * 100}%, ${from.row * 100}%)`;
     this.elSandevistanLayer.appendChild(runner);
     this.squareEls[targetSq].classList.add('is-shot-target');
-    this.sound.play('stab');
 
     const finishStab = () => {
+      this.sound.play('stab');
       this._renderBossGunShot(targetSq, targetSq, 'knife');
       this.bossShootTimer = setTimeout(() => {
         this.bossShootTimer = null;
@@ -4015,7 +4043,12 @@ class ChessUI {
     const helperMeta = this.helperBotId ? COACHES[this.helperBotId] : null;
 
     this.elHelpMenu.hidden = !this.isHelpMenuOpen;
-    this.elBtnAskHelp.setAttribute('aria-expanded', String(this.isHelpMenuOpen));
+    this.elBtnChooseHelper.setAttribute('aria-expanded', String(this.isHelpMenuOpen));
+    this.elBtnChooseHelper.textContent = this.isHelpMenuOpen
+      ? 'Hide Helpers'
+      : this.helperBotId
+        ? 'Change Helper'
+        : 'Choose Helper';
     this.elBtnAskHelp.classList.toggle('active', Boolean(this.isHelpMenuOpen || this.helperBotId));
 
     if (helperMeta) {
@@ -4108,6 +4141,8 @@ class ChessUI {
         this.elHelpStatusText.textContent = `${helperMeta.name}: ${this.recommendedMove.san}${tag}`;
       } else if (helperMeta && this.engine.turn !== this.playerColor && document.body.dataset.state === 'playing') {
         this.elHelpStatusText.textContent = `${helperMeta.name} ready on your turn`;
+      } else if (helperMeta && document.body.dataset.state === 'playing') {
+        this.elHelpStatusText.textContent = 'Click Ask Help for a move recommendation.';
       } else if (helperMeta) {
         this.elHelpStatusText.textContent = `${helperMeta.name} active · click Ask Help on your turn`;
       } else {
