@@ -16,7 +16,7 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="style.css" />
-    <script defer src="game.js?v=11"></script>
+    <script defer src="game.js?v=12"></script>
   </head>
   <body data-state="playing">
     <main class="app-shell">
@@ -358,6 +358,15 @@
             >
               Fire Laser
             </button>
+            <button type="button" class="btn btn-boss-ability" id="btn-boss-handcannon" hidden>
+              Handcannon
+            </button>
+            <button type="button" class="btn btn-boss-ability" id="btn-boss-knife" hidden>
+              Knife Stab
+            </button>
+            <button type="button" class="btn btn-boss-ability" id="btn-boss-sandevistan" hidden>
+              Sandevistan
+            </button>
           </div>
 
           <div class="help-menu" id="help-menu" hidden>
@@ -385,6 +394,12 @@
                 <span class="help-bot-meta">
                   <strong>Bobby Fischer</strong>
                   <span>2785 GM · Classical Book</span>
+                </span>
+              </button>
+              <button type="button" class="help-bot-option" id="help-bot-boss" data-helper="boss" hidden>
+                <span class="help-bot-meta">
+                  <strong>Boss</strong>
+                  <span>Unlocked · Handcannon, knife &amp; Sandevistan</span>
                 </span>
               </button>
             </div>
