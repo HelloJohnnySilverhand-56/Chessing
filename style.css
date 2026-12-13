@@ -1227,6 +1227,10 @@ input:focus-visible {
   grid-column: 1 / -1;
 }
 
+.btn-choose-helper {
+  grid-column: 1 / -1;
+}
+
 .btn-laser {
   background: rgba(255, 59, 82, 0.16);
   border-color: rgba(255, 87, 104, 0.55);
