@@ -185,17 +185,34 @@ class SoundFX {
     this.enabled = true;
     this.customSandevistan = null;
     this.customSandevistanFailed = false;
-    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
-      try {
-        const audio = new Audio('SandevistanActivate.mp3');
-        audio.preload = 'auto';
-        audio.volume = 0.72;
-        audio.addEventListener('error', () => {
+    this.customSandevistanRaw = null;
+    this.customSandevistanBuffer = null;
+    this.customSandevistanDecoding = false;
+    this.activeSandevistanSource = null;
+    this._customAudioPrimed = false;
+
+    if (typeof window !== 'undefined') {
+      if (typeof fetch === 'function') {
+        fetch('SandevistanActivate.mp3')
+          .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+          .then((buf) => {
+            this.customSandevistanRaw = buf;
+            this._decodeCustomSandevistan();
+          })
+          .catch(() => {});
+      }
+      if (typeof Audio !== 'undefined') {
+        try {
+          const audio = new Audio('SandevistanActivate.mp3');
+          audio.preload = 'auto';
+          audio.volume = 0.82;
+          audio.addEventListener('error', () => {
+            this.customSandevistanFailed = true;
+          });
+          this.customSandevistan = audio;
+        } catch (_) {
           this.customSandevistanFailed = true;
-        });
-        this.customSandevistan = audio;
-      } catch (_) {
-        this.customSandevistanFailed = true;
+        }
       }
     }
   }
@@ -210,10 +227,61 @@ class SoundFX {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this._decodeCustomSandevistan();
     return this.ctx;
   }
 
+  unlock() {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (this.customSandevistan && !this.customSandevistanFailed && !this._customAudioPrimed) {
+      this._customAudioPrimed = true;
+      try {
+        const audio = this.customSandevistan;
+        const prevMuted = audio.muted;
+        audio.muted = true;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            audio.pause();
+            audio.currentTime = 0;
+            audio.muted = prevMuted;
+          }).catch(() => {
+            audio.muted = prevMuted;
+          });
+        } else {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = prevMuted;
+        }
+      } catch (_) {}
+    }
+  }
+
+  _decodeCustomSandevistan() {
+    if (!this.ctx || !this.customSandevistanRaw || this.customSandevistanBuffer || this.customSandevistanDecoding) {
+      return;
+    }
+    this.customSandevistanDecoding = true;
+    const rawCopy = this.customSandevistanRaw.slice(0);
+    this.ctx
+      .decodeAudioData(rawCopy)
+      .then((decoded) => {
+        this.customSandevistanBuffer = decoded;
+        this.customSandevistanDecoding = false;
+      })
+      .catch(() => {
+        this.customSandevistanDecoding = false;
+      });
+  }
+
   stopCustomSounds() {
+    if (this.activeSandevistanSource) {
+      try {
+        this.activeSandevistanSource.stop();
+      } catch (_) {}
+      this.activeSandevistanSource = null;
+    }
     if (this.customSandevistan) {
       try {
         this.customSandevistan.pause();
@@ -235,8 +303,35 @@ class SoundFX {
     if (!this.enabled) return;
 
     if (type === 'sandevistan') {
+      const ctx = this.ensureContext();
+      if (ctx && this.customSandevistanBuffer) {
+        try {
+          if (this.activeSandevistanSource) {
+            try {
+              this.activeSandevistanSource.stop();
+            } catch (_) {}
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = this.customSandevistanBuffer;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.85, ctx.currentTime);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.onended = () => {
+            if (this.activeSandevistanSource === src) {
+              this.activeSandevistanSource = null;
+            }
+          };
+          src.start(0);
+          this.activeSandevistanSource = src;
+          return;
+        } catch (_) {}
+      }
+
       if (this.customSandevistan && !this.customSandevistanFailed) {
         try {
+          this.customSandevistan.muted = false;
+          this.customSandevistan.volume = 0.82;
           this.customSandevistan.currentTime = 0;
           const playPromise = this.customSandevistan.play();
           if (playPromise && typeof playPromise.catch === 'function') {
@@ -1661,9 +1756,20 @@ const COACHES = {
     name: 'Boss',
     avatar: '',
     stripSub: 'Sandevistan',
-    tagline: 'Sandevistan · 2 Moves per Turn',
+    tagline: 'Sandevistan · Random 2x Moves',
   },
 };
+
+const SANDEVISTAN_COLORS = ['#00ff9f', '#00b8ff', '#001eff', '#bd00ff', '#d600ff'];
+
+function pickSandevistanColor(rng = Math.random) {
+  const idx = Math.floor(rng() * SANDEVISTAN_COLORS.length);
+  return SANDEVISTAN_COLORS[Math.max(0, Math.min(SANDEVISTAN_COLORS.length - 1, idx))];
+}
+
+function shouldActivateSandevistan(rng = Math.random) {
+  return rng() < 0.45;
+}
 
 function evaluateDrawOffer(engine, botColor, coachId) {
   const minMove = coachId === 'boss' ? 15 : coachId === 'fischer' ? 12 : 6;
@@ -1845,6 +1951,7 @@ class ChessUI {
     this.elBoard = document.getElementById('chessboard');
     this.elLaserGroup = document.getElementById('laser-group');
     this.elSandevistanLayer = document.getElementById('sandevistan-layer');
+    this.elSandevistanScreen = document.getElementById('sandevistan-screen-overlay');
     this.elGunGroup = document.getElementById('gun-group');
     this.elDragGhost = document.getElementById('drag-ghost');
 
@@ -1976,6 +2083,11 @@ class ChessUI {
       });
     });
 
+    // Unlock Web Audio + custom MP3 playback on user interaction
+    const unlockAudio = () => this.sound.unlock();
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+
     // Pointer Drag & Click-to-Move on the 8x8 board
     this.elBoard.addEventListener('pointerdown', (e) => this._onBoardPointerDown(e));
     window.addEventListener('pointermove', (e) => this._onPointerMove(e));
@@ -2093,6 +2205,16 @@ class ChessUI {
       this.elGunGroup.innerHTML = '';
     }
     this.elBoardStage.classList.remove('shake', 'is-sandevistan-active');
+    if (this.elSandevistanScreen) {
+      this.elSandevistanScreen.classList.remove('active');
+    }
+  }
+
+  _setSandevistanFX(active) {
+    this.elBoardStage.classList.toggle('is-sandevistan-active', active);
+    if (this.elSandevistanScreen) {
+      this.elSandevistanScreen.classList.toggle('active', active);
+    }
   }
 
   _getActiveTimeControl() {
@@ -2572,7 +2694,7 @@ class ChessUI {
     const botColor = -this.playerColor;
 
     if (this.coachId === 'boss') {
-      this._performSandevistanTurn(botColor);
+      this._performBossTurn(botColor);
       return;
     }
 
@@ -2606,6 +2728,34 @@ class ChessUI {
     }
   }
 
+  _performBossTurn(botColor) {
+    if (shouldActivateSandevistan()) {
+      this._performSandevistanTurn(botColor);
+      return;
+    }
+
+    const choice = ChessAI.findBestMove(this.engine, 'master', 'boss');
+    if (!choice || !choice.move) return;
+
+    this._clearSelection();
+    const isCapture = this.engine.board[choice.move.to] !== EMPTY || Boolean(choice.move.isEp);
+    if (isCapture) {
+      this.isAnimatingSandevistan = true;
+    }
+
+    this._executeBossMoveStep(
+      choice.move,
+      { keepTurn: false, isSandevistanSecond: false, addIncrement: true, spawnAfterimages: false },
+      botColor,
+      (result) => {
+        this.isAnimatingSandevistan = false;
+        if (result && result.status.over) {
+          this._handleGameOver(result.status);
+        }
+      }
+    );
+  }
+
   _performSandevistanTurn(botColor) {
     const combo = ChessAI.findSandevistanDoubleMove(this.engine);
     if (!combo || !combo.move1) return;
@@ -2613,19 +2763,19 @@ class ChessUI {
     const willDoubleMove = Boolean(combo.move2);
     this._clearSelection();
     this.isAnimatingSandevistan = true;
-    this.elBoardStage.classList.add('is-sandevistan-active');
+    this._setSandevistanFX(true);
     this.sound.play('sandevistan');
 
     this._executeBossMoveStep(
       combo.move1,
-      { keepTurn: willDoubleMove, addIncrement: !willDoubleMove },
+      { keepTurn: willDoubleMove, addIncrement: !willDoubleMove, spawnAfterimages: true },
       botColor,
       (result1) => {
         if (!result1 || result1.status.over || !willDoubleMove) {
           this.isAnimatingSandevistan = false;
           this.sandyCleanupTimer = setTimeout(() => {
             this.sandyCleanupTimer = null;
-            this.elBoardStage.classList.remove('is-sandevistan-active');
+            this._setSandevistanFX(false);
           }, 520);
           if (result1 && result1.status.over) {
             this._handleGameOver(result1.status);
@@ -2637,7 +2787,7 @@ class ChessUI {
           this.sandyTimer = null;
           if (document.body.dataset.state !== 'playing' || this.coachId !== 'boss') {
             this.isAnimatingSandevistan = false;
-            this.elBoardStage.classList.remove('is-sandevistan-active');
+            this._setSandevistanFX(false);
             return;
           }
 
@@ -2654,19 +2804,19 @@ class ChessUI {
           }
           if (!move2) {
             this.isAnimatingSandevistan = false;
-            this.elBoardStage.classList.remove('is-sandevistan-active');
+            this._setSandevistanFX(false);
             return;
           }
 
           this._executeBossMoveStep(
             move2,
-            { isSandevistanSecond: true, addIncrement: true },
+            { isSandevistanSecond: true, addIncrement: true, spawnAfterimages: true },
             botColor,
             (result2) => {
               this.isAnimatingSandevistan = false;
               this.sandyCleanupTimer = setTimeout(() => {
                 this.sandyCleanupTimer = null;
-                this.elBoardStage.classList.remove('is-sandevistan-active');
+                this._setSandevistanFX(false);
               }, 450);
 
               if (result2 && result2.status.over) {
@@ -2685,7 +2835,7 @@ class ChessUI {
     const finalizeMove = (bossWeapon = null) => {
       if (document.body.dataset.state !== 'playing' || this.coachId !== 'boss') {
         this.isAnimatingSandevistan = false;
-        this.elBoardStage.classList.remove('is-sandevistan-active');
+        this._setSandevistanFX(false);
         return;
       }
 
@@ -2699,7 +2849,9 @@ class ChessUI {
         return;
       }
 
-      this._spawnSandevistanAfterimages(result.move.from, result.move.to, result.movedPiece);
+      if (stepOptions.spawnAfterimages !== false) {
+        this._spawnSandevistanAfterimages(result.move.from, result.move.to, result.movedPiece);
+      }
 
       if (this.clockState.enabled) {
         this._tickClock();
@@ -2846,10 +2998,13 @@ class ChessUI {
       const t = i / steps;
       const col = vc1 + (vc2 - vc1) * t;
       const row = vr1 + (vr2 - vr1) * t;
+      const color = pickSandevistanColor();
       const ghost = document.createElement('div');
-      ghost.className = `sandy-ghost sandy-tint-${i}`;
+      ghost.className = 'sandy-ghost';
       ghost.style.left = `${col * 12.5}%`;
       ghost.style.top = `${row * 12.5}%`;
+      ghost.style.color = color;
+      ghost.dataset.sandyColor = color;
       ghost.style.animationDelay = `${i * 38}ms`;
       ghost.innerHTML = svg;
       frag.appendChild(ghost);
@@ -3253,6 +3408,9 @@ if (typeof globalThis !== 'undefined') {
     getEvilLevyLaserTargets,
     chooseBossGunWeapon,
     getCaptureVictimSquare,
+    SANDEVISTAN_COLORS,
+    pickSandevistanColor,
+    shouldActivateSandevistan,
     parseTimeControl,
     createClockState,
     formatClockTime,
