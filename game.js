@@ -11,6 +11,32 @@ const BP = -1, BN = -2, BB = -3, BR = -4, BQ = -5, BK = -6;
 const WHITE = 1;
 const BLACK = -1;
 
+const BOSS_HELPER_UNLOCK_KEY = 'chessing-boss-helper-unlocked';
+let bossHelperUnlockedInMemory = false;
+
+function isBossHelperUnlocked() {
+  try {
+    return bossHelperUnlockedInMemory || (
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(BOSS_HELPER_UNLOCK_KEY) === 'true'
+    );
+  } catch (error) {
+    console.warn('Could not read the Boss helper unlock from local storage.', error);
+    return bossHelperUnlockedInMemory;
+  }
+}
+
+function unlockBossHelper() {
+  bossHelperUnlockedInMemory = true;
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(BOSS_HELPER_UNLOCK_KEY, 'true');
+    }
+  } catch (error) {
+    console.warn('Could not persist the Boss helper unlock.', error);
+  }
+}
+
 const CASTLE_WK = 1;
 const CASTLE_WQ = 2;
 const CASTLE_BK = 4;
@@ -183,6 +209,7 @@ class SoundFX {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.customSounds = {};
     this.customSandevistan = null;
     this.customSandevistanFailed = false;
     this.customSandevistanRaw = null;
@@ -192,6 +219,19 @@ class SoundFX {
     this._customAudioPrimed = false;
 
     if (typeof window !== 'undefined') {
+      if (typeof Audio !== 'undefined') {
+        this.customSounds = {
+          rocketfire: 'RocketFire.mp3',
+          explosion: 'Explosion.mp3',
+          stab: 'Stab.mp3',
+        };
+        Object.entries(this.customSounds).forEach(([type, src]) => {
+          const audio = new Audio();
+          audio.preload = 'none';
+          audio.src = src;
+          this.customSounds[type] = audio;
+        });
+      }
       if (typeof fetch === 'function') {
         fetch('SandevistanActivate.mp3')
           .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
@@ -302,6 +342,21 @@ class SoundFX {
   play(type) {
     if (!this.enabled) return;
 
+    const customSound = this.customSounds[type];
+    if (customSound) {
+      try {
+        const playback = customSound.cloneNode();
+        const playPromise = playback.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => this._playSynth(type));
+        }
+        return;
+      } catch (_) {
+        this._playSynth(type);
+        return;
+      }
+    }
+
     if (type === 'sandevistan') {
       const ctx = this.ensureContext();
       if (ctx && this.customSandevistanBuffer) {
@@ -346,6 +401,10 @@ class SoundFX {
       return;
     }
 
+    this._playSynth(type);
+  }
+
+  _playSynth(type) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -397,6 +456,7 @@ class SoundFX {
         });
         break;
       case 'knife':
+      case 'stab':
         [0, 0.075, 0.15, 0.225, 0.3].forEach((offset) => {
           const t = now + offset;
           this._tone(ctx, t, 'triangle', 760, 190, 0.07, 0.13);
@@ -404,9 +464,15 @@ class SoundFX {
         });
         break;
       case 'handcannon':
+      case 'rocketfire':
         this._tone(ctx, now, 'sawtooth', 180, 42, 0.3, 0.34);
         this._noiseBurst(ctx, now, 0.2, 1150, 0.44);
         this._tone(ctx, now + 0.025, 'square', 720, 140, 0.12, 0.16);
+        break;
+      case 'explosion':
+        this._noiseBurst(ctx, now, 0.42, 420, 0.55);
+        this._tone(ctx, now, 'sawtooth', 125, 32, 0.48, 0.48);
+        this._tone(ctx, now + 0.025, 'triangle', 82, 28, 0.55, 0.35);
         break;
       default:
         break;
@@ -1129,6 +1195,83 @@ class ChessEngine {
     };
   }
 
+  applyHelperAbility(targetSquares, effect) {
+    if (!Array.isArray(targetSquares) || targetSquares.length === 0) return null;
+    if (effect !== 'handcannon' && effect !== 'knife') return null;
+
+    const targets = [...new Set(targetSquares)];
+    if (
+      targets.some((sq) => {
+        const piece = this.board[sq];
+        return (
+          !Number.isInteger(sq) ||
+          sq < 0 ||
+          sq >= 64 ||
+          piece === EMPTY ||
+          Math.abs(piece) === 6 ||
+          (piece > 0 ? WHITE : BLACK) === this.turn
+        );
+      })
+    ) {
+      return null;
+    }
+
+    const prevBoard = new Int8Array(this.board);
+    const prevTurn = this.turn;
+    const prevCastling = this.castling;
+    const prevEp = this.epSquare;
+    const prevHalfMoveClock = this.halfMoveClock;
+    const prevFullMoveNumber = this.fullMoveNumber;
+    const prevIsStandardStart = this.isStandardStart;
+    const events = targets.map((sq) => ({
+      sq,
+      piece: this.board[sq],
+      actor: 'player',
+      effect,
+    }));
+
+    for (const sq of targets) {
+      this.board[sq] = EMPTY;
+      if (sq === 63) this.castling &= ~CASTLE_WK;
+      if (sq === 56) this.castling &= ~CASTLE_WQ;
+      if (sq === 7) this.castling &= ~CASTLE_BK;
+      if (sq === 0) this.castling &= ~CASTLE_BQ;
+    }
+
+    if (this.inCheck(prevTurn)) {
+      this.board.set(prevBoard);
+      this.castling = prevCastling;
+      return null;
+    }
+
+    this.epSquare = -1;
+    this.halfMoveClock = 0;
+    this.isStandardStart = false;
+    if (this.turn === BLACK) this.fullMoveNumber++;
+    this.turn = -prevTurn;
+
+    const posKey = this._recordPositionCount(1);
+    this.history.push({
+      isAbilityOnly: true,
+      board: prevBoard,
+      turn: prevTurn,
+      castling: prevCastling,
+      epSquare: prevEp,
+      halfMoveClock: prevHalfMoveClock,
+      fullMoveNumber: prevFullMoveNumber,
+      prevIsStandardStart,
+      laserEvent: events[0],
+      laserEvents: events.slice(1),
+      positionKey: posKey,
+    });
+
+    return {
+      targets,
+      events,
+      status: this.getGameStatus(),
+    };
+  }
+
   undoLastMove() {
     if (this.history.length === 0) return null;
     const entry = this.history.pop();
@@ -1136,7 +1279,7 @@ class ChessEngine {
     for (const laserEvent of laserEvents) this._decrementKey(laserEvent.posKey);
     if (!entry.isLaserOnly) {
       this._decrementKey(entry.positionKey);
-      this.uciHistory.pop();
+      if (!entry.isAbilityOnly) this.uciHistory.pop();
     }
     this.board.set(entry.board);
     this.turn = entry.turn;
@@ -1836,12 +1979,14 @@ function evaluateDrawOffer(engine, botColor, coachId) {
   return { accepted };
 }
 
-const HELPER_BOT_IDS = ['mittens', 'levy', 'fischer'];
+const HELPER_BOT_IDS = ['mittens', 'levy', 'fischer', 'boss'];
 
 function getHelperRecommendedMove(engine, helperBotId, mittensDifficulty = 'smart') {
   if (!HELPER_BOT_IDS.includes(helperBotId)) return null;
+  if (helperBotId === 'boss' && !isBossHelperUnlocked()) return null;
   if (!engine || engine.getGameStatus().over) return null;
-  const choice = ChessAI.findBestMove(engine, mittensDifficulty, helperBotId);
+  const difficulty = helperBotId === 'boss' ? 'casual' : mittensDifficulty;
+  const choice = ChessAI.findBestMove(engine, difficulty, helperBotId);
   if (!choice || !choice.move) return null;
   return {
     from: choice.move.from,
@@ -2049,6 +2194,7 @@ class ChessUI {
     this.sandyTimer = null;
     this.sandyCleanupTimer = null;
     this.bossShootTimer = null;
+    this.bossExplosionTimers = [];
     this.shotTargetSqs = [];
     this.pendingPromoMove = null;
     this.isAnimatingLaser = false;
@@ -2060,6 +2206,10 @@ class ChessUI {
     this.recommendedMove = null;
     this.isLaserTargeting = false;
     this.laserUsedThisTurn = false;
+    this.bossAbilitiesUsed = { handcannon: false, knife: false, sandevistan: false };
+    this.bossAbilityMode = null;
+    this.bossKnifeFromSq = -1;
+    this.sandevistanMovesRemaining = 0;
 
     // Pre-built DOM caches
     this.squareEls = new Array(64);
@@ -2145,6 +2295,9 @@ class ChessUI {
     this.elBtnSound = document.getElementById('btn-sound');
     this.elBtnAskHelp = document.getElementById('btn-ask-help');
     this.elBtnPlayerLaser = document.getElementById('btn-player-laser');
+    this.elBtnBossHandcannon = document.getElementById('btn-boss-handcannon');
+    this.elBtnBossKnife = document.getElementById('btn-boss-knife');
+    this.elBtnBossSandevistan = document.getElementById('btn-boss-sandevistan');
     this.elHelpMenu = document.getElementById('help-menu');
     this.elHelpMenuTitle = document.getElementById('help-menu-title');
     this.elHelpStatusText = document.getElementById('help-status-text');
@@ -2316,6 +2469,9 @@ class ChessUI {
     // Ask Help & Gothamchess helper Laser
     this.elBtnAskHelp.addEventListener('click', () => this.toggleHelpMenu());
     this.elBtnPlayerLaser.addEventListener('click', () => this.togglePlayerLaserTargeting());
+    this.elBtnBossHandcannon.addEventListener('click', () => this._useBossHelperAbility('handcannon'));
+    this.elBtnBossKnife.addEventListener('click', () => this._useBossHelperAbility('knife'));
+    this.elBtnBossSandevistan.addEventListener('click', () => this._useBossHelperAbility('sandevistan'));
     this.elHelpBotOptions.forEach((btn) => {
       btn.addEventListener('click', () => {
         this.selectHelperBot(btn.dataset.helper);
@@ -2328,6 +2484,12 @@ class ChessUI {
           this._closePromoModal();
         } else if (this.isLaserTargeting) {
           this.isLaserTargeting = false;
+          this._syncHelpUI();
+          this._renderBoardHints();
+        } else if (this.bossAbilityMode === 'knife') {
+          this.bossAbilityMode = null;
+          this.bossKnifeFromSq = -1;
+          this._clearSelection();
           this._syncHelpUI();
           this._renderBoardHints();
         }
@@ -2360,6 +2522,8 @@ class ChessUI {
       clearTimeout(this.bossShootTimer);
       this.bossShootTimer = null;
     }
+    for (const timer of this.bossExplosionTimers) clearTimeout(timer);
+    this.bossExplosionTimers = [];
     for (const sq of this.shotTargetSqs) {
       if (this.squareEls[sq]) this.squareEls[sq].classList.remove('is-shot-target');
     }
@@ -2460,6 +2624,8 @@ class ChessUI {
     this._clearTimers();
     this._cancelDrag();
     this._closePromoModal();
+    this.bossAbilityMode = null;
+    this.bossKnifeFromSq = -1;
     this.elGameOverModal.hidden = true;
     document.body.dataset.state = 'playing';
 
@@ -2476,6 +2642,10 @@ class ChessUI {
     this.recommendedMove = null;
     this.isLaserTargeting = false;
     this.laserUsedThisTurn = false;
+    this.bossAbilitiesUsed = { handcannon: false, knife: false, sandevistan: false };
+    this.bossAbilityMode = null;
+    this.bossKnifeFromSq = -1;
+    this.sandevistanMovesRemaining = 0;
 
     this._updateCoachUI();
     this._syncDifficultyControl();
@@ -2560,6 +2730,27 @@ class ChessUI {
       this.engine.undoLastMove();
     }
 
+    this.bossAbilitiesUsed.handcannon = this.engine.history.some(
+      (entry) =>
+        entry.isAbilityOnly &&
+        entry.laserEvent &&
+        entry.laserEvent.effect === 'handcannon' &&
+        entry.turn === this.playerColor
+    );
+    this.bossAbilitiesUsed.knife = this.engine.history.some(
+      (entry) =>
+        entry.isAbilityOnly &&
+        entry.laserEvent &&
+        entry.laserEvent.effect === 'knife' &&
+        entry.turn === this.playerColor
+    );
+    const sandyFirst = this.engine.history.findLast(
+      (entry) => entry.turn === this.playerColor && entry.isSandevistanFirst
+    );
+    this.bossAbilitiesUsed.sandevistan = Boolean(sandyFirst);
+    this.sandevistanMovesRemaining = sandyFirst ? 1 : 0;
+    if (!sandyFirst) this._setSandevistanFX(false);
+
     this._clearSelection();
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
@@ -2640,6 +2831,11 @@ class ChessUI {
         this._syncHelpUI();
         this._renderBoardHints();
       }
+      return;
+    }
+
+    if (this.bossAbilityMode === 'knife') {
+      this._handleBossHelperKnifeTap(sq);
       return;
     }
 
@@ -2748,6 +2944,11 @@ class ChessUI {
       return;
     }
 
+    if (this.bossAbilityMode === 'knife') {
+      this._handleBossHelperKnifeTap(sq);
+      return;
+    }
+
     const piece = this.engine.board[sq];
     const isOwnPiece = piece !== EMPTY && (piece > 0 ? WHITE : BLACK) === this.playerColor;
 
@@ -2831,7 +3032,8 @@ class ChessUI {
   _executePlayerMove(move) {
     // Snapshot engine before move for move rating classification
     const engineBefore = this._cloneEngine();
-    const result = this.engine.applyMove(move);
+    const isSandevistanFirstMove = this.sandevistanMovesRemaining === 2;
+    const result = this.engine.applyMove(move, null, { keepTurn: isSandevistanFirstMove });
     if (!result) return;
 
     const engineAfter = this._cloneEngine();
@@ -2851,6 +3053,15 @@ class ChessUI {
       if (document.body.dataset.state !== 'playing') return;
       addClockIncrement(this.clockState, this.playerColor);
     }
+    if (this.sandevistanMovesRemaining > 0) {
+      if (isSandevistanFirstMove && this.engine.turn === this.playerColor && !result.status.inCheck) {
+        this.sandevistanMovesRemaining = 1;
+      } else {
+        this.sandevistanMovesRemaining = 0;
+        this._setSandevistanFX(false);
+      }
+      this._spawnSandevistanAfterimages(move.from, move.to, result.movedPiece);
+    }
     this.lastMove = { from: move.from, to: move.to };
     this.lastRating = { sq: move.to, meta: rating };
 
@@ -2866,7 +3077,7 @@ class ChessUI {
       return;
     }
 
-    this._scheduleAIMove();
+    if (this.engine.turn !== this.playerColor) this._scheduleAIMove();
   }
 
   _cloneEngine() {
@@ -3105,7 +3316,7 @@ class ChessUI {
       this.squareEls[victimSq].classList.add('is-shot-target');
     }
     this._renderBossGunShot(move.from, victimSq >= 0 ? victimSq : move.to, weapon);
-    this.sound.play(weapon);
+    this.sound.play(weapon === 'knife' ? 'stab' : weapon);
 
     this.bossShootTimer = setTimeout(() => {
       this.bossShootTimer = null;
@@ -3133,28 +3344,69 @@ class ChessUI {
       this.squareEls[sq].classList.add('is-shot-target');
     }
     this._renderBossGunShot(fromSq, targets, 'handcannon');
-    this.sound.play('handcannon');
+    this.sound.play('rocketfire');
 
     this.bossShootTimer = setTimeout(() => {
       this.bossShootTimer = null;
-      for (const sq of this.shotTargetSqs) {
-        if (this.squareEls[sq]) this.squareEls[sq].classList.remove('is-shot-target');
-      }
-      this.shotTargetSqs = [];
       if (this.elGunGroup) this.elGunGroup.innerHTML = '';
+      this._renderBossExplosions(targets);
+      this._scheduleBossExplosionSounds(targets.length);
+      this.elBoardStage.classList.add('shake');
 
-      let finalStatus = null;
-      for (const sq of targets) {
-        if (this.lastRating && this.lastRating.sq === sq) {
-          this.lastRating = null;
+      this.bossShootTimer = setTimeout(() => {
+        this.bossShootTimer = null;
+        for (const sq of this.shotTargetSqs) {
+          if (this.squareEls[sq]) this.squareEls[sq].classList.remove('is-shot-target');
         }
-        const result = this.engine.vaporizeSquare(sq, { actor: 'bot', effect: 'handcannon' });
-        if (result) finalStatus = result.status;
-      }
-      this._syncHelpUI();
-      this._renderAll();
-      onComplete(finalStatus);
+        this.shotTargetSqs = [];
+        this.elGunGroup.innerHTML = '';
+        this.elBoardStage.classList.remove('shake');
+
+        let finalStatus = null;
+        for (const sq of targets) {
+          if (this.lastRating && this.lastRating.sq === sq) {
+            this.lastRating = null;
+          }
+          const result = this.engine.vaporizeSquare(sq, { actor: 'bot', effect: 'handcannon' });
+          if (result) finalStatus = result.status;
+        }
+        this._syncHelpUI();
+        this._renderAll();
+        onComplete(finalStatus);
+      }, 520);
     }, 480);
+  }
+
+  _renderBossExplosions(targets) {
+    const flipped = this.isFlipped();
+    this.elGunGroup.innerHTML = targets.map((sq, index) => {
+      const row = sq >> 3;
+      const col = sq & 7;
+      const visRow = flipped ? 7 - row : row;
+      const visCol = flipped ? 7 - col : col;
+      const x = visCol * 100 + 50;
+      const y = visRow * 100 + 50;
+      const delay = index * 110;
+      return (
+        `<g transform="translate(${x} ${y})"><g class="boss-explosion" style="animation-delay:${delay}ms">` +
+          `<circle class="explosion-glow" r="42"/>` +
+          `<circle class="explosion-core" r="25"/>` +
+          `<path class="explosion-flame" d="M0,-36 L8,-18 L22,-23 L16,-8 L34,0 L16,8 L23,23 L7,17 L0,36 L-8,17 L-24,24 L-17,8 L-35,0 L-17,-8 L-24,-23 L-8,-17 Z"/>` +
+          `<path class="explosion-sparks" d="M0,-52 L3,-34 M37,-37 L24,-24 M52,0 L34,2 M36,38 L23,24 M0,52 L-2,34 M-38,37 L-24,24 M-52,0 L-34,-2 M-37,-38 L-24,-24"/>` +
+        `</g></g>`
+      );
+    }).join('');
+  }
+
+  _scheduleBossExplosionSounds(count) {
+    for (let index = 0; index < count; index++) {
+      let timer = null;
+      timer = setTimeout(() => {
+        this.bossExplosionTimers = this.bossExplosionTimers.filter((activeTimer) => activeTimer !== timer);
+        this.sound.play('explosion');
+      }, index * 110);
+      this.bossExplosionTimers.push(timer);
+    }
   }
 
   _renderBossGunShot(fromSq, victimSq, weapon) {
@@ -3382,6 +3634,7 @@ class ChessUI {
 
   selectHelperBot(helperId) {
     if (!HELPER_BOT_IDS.includes(helperId)) return;
+    if (helperId === 'boss' && !isBossHelperUnlocked()) return;
     if (this.helperLocked && this.helperBotId !== helperId) return;
 
     const changed = this.helperBotId !== helperId;
@@ -3405,12 +3658,214 @@ class ChessUI {
     this._renderBoardHints();
   }
 
+  _useBossHelperAbility(ability) {
+    if (
+      this.helperBotId !== 'boss' ||
+      !isBossHelperUnlocked() ||
+      document.body.dataset.state !== 'playing' ||
+      this.engine.turn !== this.playerColor ||
+      this.aiTimer ||
+      this.isAnimatingLaser ||
+      this.isAnimatingSandevistan ||
+      this.sandevistanMovesRemaining > 0 ||
+      this.bossAbilitiesUsed[ability]
+    ) {
+      return;
+    }
+
+    if (ability === 'sandevistan') {
+      this.bossAbilitiesUsed.sandevistan = true;
+      this.sandevistanMovesRemaining = 2;
+      this.helperLocked = true;
+      this.isHelpMenuOpen = false;
+      this._setSandevistanFX(true);
+      this.sound.play('sandevistan');
+      this._syncHelpUI();
+      this._renderBoardHints();
+      return;
+    }
+
+    if (ability === 'knife') {
+      this.bossAbilityMode = 'knife';
+      this.bossKnifeFromSq = -1;
+      this.isHelpMenuOpen = false;
+      this._clearSelection();
+      this._syncHelpUI();
+      this._renderBoardHints();
+      return;
+    }
+
+    if (ability === 'handcannon') {
+      const targets = getBossHandcannonTargets(this.engine, this.playerColor);
+      if (targets.length === 0) return;
+      this.bossAbilitiesUsed.handcannon = true;
+      this.helperLocked = true;
+      this.isHelpMenuOpen = false;
+      this._firePlayerBossHandcannon(targets);
+    }
+  }
+
+  _handleBossHelperKnifeTap(sq) {
+    if (this.bossAbilityMode !== 'knife') return;
+    const piece = this.engine.board[sq];
+    const color = piece > 0 ? WHITE : piece < 0 ? BLACK : 0;
+    if (this.bossKnifeFromSq < 0) {
+      if (color !== this.playerColor || Math.abs(piece) === 6) return;
+      this.bossKnifeFromSq = sq;
+      this._clearSelection();
+      this.squareEls[sq].classList.add('is-selected');
+      this.elHelpStatusText.textContent = 'Choose an enemy piece to approach and stab.';
+      return;
+    }
+
+    if (color === this.playerColor) {
+      if (Math.abs(piece) === 6) return;
+      this.squareEls[this.bossKnifeFromSq].classList.remove('is-selected');
+      this.bossKnifeFromSq = sq;
+      this.squareEls[sq].classList.add('is-selected');
+      return;
+    }
+    if (color !== -this.playerColor || Math.abs(piece) === 6) return;
+
+    const fromSq = this.bossKnifeFromSq;
+    this.bossAbilityMode = null;
+    this.bossKnifeFromSq = -1;
+    this.bossAbilitiesUsed.knife = true;
+    this.helperLocked = true;
+    this._clearSelection();
+    this._syncHelpUI();
+    this._animateBossHelperKnife(fromSq, sq);
+  }
+
+  _completeBossHelperAbility(targets, effect) {
+    const mover = this.engine.turn;
+    if (this.clockState.enabled) {
+      this._tickClock();
+      if (document.body.dataset.state !== 'playing') return false;
+    }
+    const result = this.engine.applyHelperAbility(targets, effect);
+    if (!result) {
+      this.isAnimatingSandevistan = false;
+      this.elBoardStage.classList.remove('shake');
+      this._syncHelpUI();
+      return false;
+    }
+    if (this.lastRating && targets.includes(this.lastRating.sq)) this.lastRating = null;
+    addClockIncrement(this.clockState, mover);
+    this.isAnimatingSandevistan = false;
+    this.elBoardStage.classList.remove('shake');
+    this._renderAll();
+    this._syncHelpUI();
+    if (result.status.over) {
+      this._handleGameOver(result.status);
+    } else {
+      this._scheduleAIMove();
+    }
+    return true;
+  }
+
+  _firePlayerBossHandcannon(targets) {
+    this.isAnimatingSandevistan = true;
+    this.shotTargetSqs = targets;
+    for (const sq of targets) this.squareEls[sq].classList.add('is-shot-target');
+    const firingPieces = [];
+    for (let sq = 0; sq < 64; sq++) {
+      const piece = this.engine.board[sq];
+      if ((piece > 0 ? WHITE : piece < 0 ? BLACK : 0) === this.playerColor &&
+          (Math.abs(piece) === WR || Math.abs(piece) === WQ)) {
+        firingPieces.push(sq);
+      }
+    }
+    const fromSq = firingPieces.length
+      ? firingPieces[Math.floor(Math.random() * firingPieces.length)]
+      : this.engine.findKing(this.playerColor);
+    this._renderBossGunShot(
+      fromSq,
+      targets,
+      'handcannon'
+    );
+    this.sound.play('rocketfire');
+    this._syncHelpUI();
+
+    this.bossShootTimer = setTimeout(() => {
+      this.bossShootTimer = null;
+      this._renderBossExplosions(targets);
+      this._scheduleBossExplosionSounds(targets.length);
+      this.elBoardStage.classList.add('shake');
+      this.bossShootTimer = setTimeout(() => {
+        this.bossShootTimer = null;
+        for (const sq of this.shotTargetSqs) {
+          this.squareEls[sq].classList.remove('is-shot-target');
+        }
+        this.shotTargetSqs = [];
+        this.elGunGroup.innerHTML = '';
+        this.elBoardStage.classList.remove('shake');
+        this._completeBossHelperAbility(targets, 'handcannon');
+      }, 520);
+    }, 420);
+  }
+
+  _animateBossHelperKnife(fromSq, targetSq) {
+    this.isAnimatingSandevistan = true;
+    const flipped = this.isFlipped();
+    const visiblePosition = (sq) => {
+      const row = sq >> 3;
+      const col = sq & 7;
+      return {
+        row: flipped ? 7 - row : row,
+        col: flipped ? 7 - col : col,
+      };
+    };
+    const from = visiblePosition(fromSq);
+    const to = visiblePosition(targetSq);
+    const runner = document.createElement('div');
+    runner.className = 'boss-knife-runner';
+    runner.innerHTML = PIECE_SVGS[this.engine.board[fromSq]];
+    runner.style.transform = `translate(${from.col * 100}%, ${from.row * 100}%)`;
+    this.elSandevistanLayer.appendChild(runner);
+    this.squareEls[targetSq].classList.add('is-shot-target');
+    this.sound.play('stab');
+
+    const finishStab = () => {
+      this._renderBossGunShot(targetSq, targetSq, 'knife');
+      this.bossShootTimer = setTimeout(() => {
+        this.bossShootTimer = null;
+        runner.remove();
+        this.elGunGroup.innerHTML = '';
+        this.squareEls[targetSq].classList.remove('is-shot-target');
+        this._completeBossHelperAbility([targetSq], 'knife');
+      }, 420);
+    };
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      runner.style.transform = `translate(${to.col * 100}%, ${to.row * 100}%)`;
+      finishStab();
+      return;
+    }
+
+    const animation = runner.animate(
+      [
+        { transform: `translate(${from.col * 100}%, ${from.row * 100}%)` },
+        { transform: `translate(${to.col * 100}%, ${to.row * 100}%)` },
+      ],
+      { duration: 230, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' }
+    );
+    animation.onfinish = finishStab;
+  }
+
   _computeAndShowRecommendation() {
     if (!this.helperBotId) {
       this.recommendedMove = null;
       return;
     }
-    const diff = this.helperBotId === 'mittens' ? this.difficulty : 'master';
+    const diff =
+      this.helperBotId === 'mittens'
+        ? this.difficulty
+        : this.helperBotId === 'boss'
+          ? 'casual'
+          : 'master';
     this.recommendedMove = getHelperRecommendedMove(this.engine, this.helperBotId, diff);
   }
 
@@ -3503,7 +3958,14 @@ class ChessUI {
     this.elBtnAskHelp.classList.toggle('active', Boolean(this.isHelpMenuOpen || this.helperBotId));
 
     if (helperMeta) {
-      const shortName = helperMeta.id === 'levy' ? 'Gotham' : helperMeta.id === 'fischer' ? 'Fischer' : 'Mittens';
+      const shortName =
+        helperMeta.id === 'levy'
+          ? 'Gotham'
+          : helperMeta.id === 'fischer'
+            ? 'Fischer'
+            : helperMeta.id === 'boss'
+              ? 'Boss'
+              : 'Mittens';
       this.elBtnAskHelp.textContent = `Ask Help · ${shortName}`;
     } else {
       this.elBtnAskHelp.textContent = 'Ask Help';
@@ -3512,6 +3974,30 @@ class ChessUI {
     const showLaserBtn = this.helperBotId === 'levy';
     this.elBtnPlayerLaser.hidden = !showLaserBtn;
     this.elBtnAskHelp.classList.toggle('is-full-span', !showLaserBtn);
+
+    const showBossAbilities = this.helperBotId === 'boss' && isBossHelperUnlocked();
+    const canUseBossAbility =
+      showBossAbilities &&
+      document.body.dataset.state === 'playing' &&
+      this.engine.turn === this.playerColor &&
+      !this.aiTimer &&
+      !this.isAnimatingLaser &&
+      !this.isAnimatingSandevistan &&
+      this.sandevistanMovesRemaining === 0;
+    this.elBtnBossHandcannon.hidden = !showBossAbilities;
+    this.elBtnBossKnife.hidden = !showBossAbilities;
+    this.elBtnBossSandevistan.hidden = !showBossAbilities;
+    this.elBtnBossHandcannon.disabled = !canUseBossAbility || this.bossAbilitiesUsed.handcannon;
+    this.elBtnBossKnife.disabled = !canUseBossAbility || this.bossAbilitiesUsed.knife;
+    this.elBtnBossSandevistan.disabled = !canUseBossAbility || this.bossAbilitiesUsed.sandevistan;
+    if (this.bossAbilityMode) {
+      this.elBtnBossHandcannon.disabled = true;
+      this.elBtnBossKnife.disabled = true;
+      this.elBtnBossSandevistan.disabled = true;
+    }
+    this.elHelpBotOptions.forEach((btn) => {
+      if (btn.dataset.helper === 'boss') btn.hidden = !isBossHelperUnlocked();
+    });
 
     if (showLaserBtn) {
       const isOver = document.body.dataset.state === 'gameover';
@@ -3547,7 +4033,14 @@ class ChessUI {
     });
 
     if (this.elHelpStatusText) {
-      if (this.isLaserTargeting) {
+      if (this.bossAbilityMode === 'knife') {
+        this.elHelpStatusText.textContent =
+          this.bossKnifeFromSq < 0
+            ? 'Choose one of your pieces, then an enemy piece to stab.'
+            : 'Choose an enemy piece to approach and stab.';
+      } else if (this.sandevistanMovesRemaining > 0) {
+        this.elHelpStatusText.textContent = `Sandevistan: make ${this.sandevistanMovesRemaining} move${this.sandevistanMovesRemaining === 1 ? '' : 's'} before your turn ends.`;
+      } else if (this.isLaserTargeting) {
         this.elHelpStatusText.textContent = 'Click any opponent piece to vaporize!';
       } else if (this.recommendedMove && helperMeta) {
         const tag = this.recommendedMove.fromBook ? ' (Book)' : '';
@@ -3586,6 +4079,9 @@ class ChessUI {
     } else {
       title = 'Draw';
     }
+    if (this.coachId === 'boss' && status.type === 'checkmate' && status.winner === this.playerColor) {
+      unlockBossHelper();
+    }
     this._showGameOver(title, status.reason);
   }
 
@@ -3595,9 +4091,10 @@ class ChessUI {
     document.body.dataset.state = 'gameover';
     this.elGameOverTitle.textContent = title;
     this.elGameOverReason.textContent = reason;
-    const moveCount = this.engine.history.filter((h) => !h.isLaserOnly).length;
+    const moveCount = this.engine.history.filter((h) => !h.isLaserOnly && !h.isAbilityOnly).length;
     this.elGameOverMoves.textContent = String(Math.ceil(moveCount / 2));
     this.elGameOverCoach.textContent = COACHES[this.coachId].name;
+    this._syncHelpUI();
     this.elGameOverModal.hidden = false;
     this._renderStatusText();
     this._renderTurnIndicators();
@@ -3820,6 +4317,8 @@ class ChessUI {
       const label =
         laserEvent.effect === 'handcannon'
           ? '💥 Handcannon destroyed'
+          : laserEvent.effect === 'knife'
+            ? '🔪 Knife stab removed'
           : isPlayer
             ? '⚡ Your Laser vaporized'
             : '⚡ Laser vaporized';
@@ -3836,9 +4335,18 @@ class ChessUI {
         i++;
         continue;
       }
+      if (e1.isAbilityOnly) {
+        html += formatLaserEvents(e1);
+        i++;
+        continue;
+      }
 
       if (e1.turn === WHITE) {
-        const e2 = i + 1 < entries.length && !entries[i + 1].isLaserOnly && entries[i + 1].turn === BLACK
+        const e2 =
+          i + 1 < entries.length &&
+          !entries[i + 1].isLaserOnly &&
+          !entries[i + 1].isAbilityOnly &&
+          entries[i + 1].turn === BLACK
           ? entries[i + 1]
           : null;
 
@@ -3970,6 +4478,8 @@ if (typeof globalThis !== 'undefined') {
     chooseBossGunWeapon,
     shouldFireBossHandcannon,
     getBossHandcannonTargets,
+    isBossHelperUnlocked,
+    unlockBossHelper,
     getCaptureVictimSquare,
     SANDEVISTAN_COLORS,
     pickSandevistanColor,
