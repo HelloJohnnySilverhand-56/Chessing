@@ -1043,13 +1043,16 @@ class ChessEngine {
     };
   }
 
-  vaporizeSquare(sq) {
+  vaporizeSquare(sq, options = {}) {
     const piece = this.board[sq];
     if (piece === EMPTY || Math.abs(piece) === 6) return null;
 
+    const actor = options.actor === 'player' ? 'player' : 'bot';
     const prevBoard = new Int8Array(this.board);
+    const prevTurn = this.turn;
     const prevCastling = this.castling;
     const prevEp = this.epSquare;
+    const prevIsStandardStart = this.isStandardStart;
 
     this.board[sq] = EMPTY;
     if (sq === 63) this.castling &= ~CASTLE_WK;
@@ -1059,27 +1062,36 @@ class ChessEngine {
     this.epSquare = -1;
     this.isStandardStart = false;
 
+    // If the player lasered an enemy blocker exposing the opponent's King to check,
+    // immediately pass the turn to the opponent so they must respond (or be checkmated).
+    if (actor === 'player' && this.inCheck(-prevTurn)) {
+      if (this.turn === BLACK) this.fullMoveNumber++;
+      this.turn = -prevTurn;
+    }
+
     const posKey = this._recordPositionCount(1);
     const lastEntry = this.history[this.history.length - 1];
     const laserInfo = {
       sq,
       piece,
+      actor,
       prevBoard,
       prevCastling,
       prevEp,
       posKey,
     };
-    if (lastEntry && !lastEntry.laserEvent) {
+    if (actor === 'bot' && lastEntry && !lastEntry.laserEvent) {
       lastEntry.laserEvent = laserInfo;
     } else {
       this.history.push({
         isLaserOnly: true,
         board: prevBoard,
-        turn: this.turn,
+        turn: prevTurn,
         castling: prevCastling,
         epSquare: prevEp,
         halfMoveClock: this.halfMoveClock,
         fullMoveNumber: this.fullMoveNumber,
+        prevIsStandardStart,
         laserEvent: laserInfo,
         positionKey: posKey,
       });
@@ -1088,7 +1100,9 @@ class ChessEngine {
     return {
       sq,
       piece,
+      actor,
       alg: sqToAlg(sq),
+      turnChanged: this.turn !== prevTurn,
       status: this.getGameStatus(),
     };
   }
@@ -1252,6 +1266,21 @@ const FISCHER_OPENING_BOOK = {
   'd2d4 g8f6 c2c4': ['g7g6'],
   'd2d4 g8f6 c2c4 g7g6 b1c3': ['f8g7'],
   'c2c4': ['g8f6', 'e7e5'],
+};
+
+const LEVY_OPENING_BOOK = {
+  '': ['d2d4', 'e2e4'],
+  'd2d4': ['g8f6', 'd7d5'],
+  'd2d4 d7d5': ['c1f4'],
+  'd2d4 d7d5 c1f4': ['c7c5', 'g8f6'],
+  'd2d4 g8f6': ['c1f4'],
+  'd2d4 g8f6 c2c4': ['g7g6', 'e7e6'],
+  'e2e4': ['c7c6'],
+  'e2e4 c7c6': ['d2d4'],
+  'e2e4 c7c6 d2d4': ['d7d5'],
+  'e2e4 c7c6 d2d4 d7d5': ['b1c3', 'e4e5'],
+  'e2e4 e7e5': ['b1c3'],
+  'e2e4 e7e5 b1c3': ['g8f6', 'b8c6'],
 };
 
 const PST_PAWN = [
@@ -1486,7 +1515,11 @@ class ChessAI {
     if (!engine.isStandardStart) return null;
     const key = engine.uciHistory.join(' ');
     const candidates =
-      (coachId === 'fischer' && FISCHER_OPENING_BOOK[key]) || OPENING_BOOK[key];
+      coachId === 'fischer'
+        ? FISCHER_OPENING_BOOK[key] || OPENING_BOOK[key]
+        : coachId === 'levy'
+          ? LEVY_OPENING_BOOK[key] || OPENING_BOOK[key]
+          : OPENING_BOOK[key];
     if (!candidates || candidates.length === 0) return null;
     const legal = engine.getLegalMoves(false);
     const valid = [];
@@ -1504,10 +1537,9 @@ class ChessAI {
   static isBookMove(engine, move) {
     if (!engine.isStandardStart) return false;
     const key = engine.uciHistory.join(' ');
-    const candidates = OPENING_BOOK[key] || FISCHER_OPENING_BOOK[key];
-    if (!candidates) return false;
     const uci = sqToAlg(move.from) + sqToAlg(move.to) + promoCharFromType(move.promo || 0);
-    return candidates.includes(uci);
+    const pools = [OPENING_BOOK[key], FISCHER_OPENING_BOOK[key], LEVY_OPENING_BOOK[key]];
+    return pools.some((list) => Array.isArray(list) && list.includes(uci));
   }
 
   static getDifficultyConfig(coachId = 'mittens', difficulty = 'smart') {
@@ -1783,6 +1815,37 @@ function evaluateDrawOffer(engine, botColor, coachId) {
   return { accepted };
 }
 
+const HELPER_BOT_IDS = ['mittens', 'levy', 'fischer'];
+
+function getHelperRecommendedMove(engine, helperBotId, mittensDifficulty = 'smart') {
+  if (!HELPER_BOT_IDS.includes(helperBotId)) return null;
+  if (!engine || engine.getGameStatus().over) return null;
+  const choice = ChessAI.findBestMove(engine, mittensDifficulty, helperBotId);
+  if (!choice || !choice.move) return null;
+  return {
+    from: choice.move.from,
+    to: choice.move.to,
+    promo: choice.move.promo || 0,
+    san: engine.formatSAN(choice.move),
+    fromBook: Boolean(choice.fromBook),
+    helperBotId,
+  };
+}
+
+function getPlayerLaserTargets(engine, playerColor) {
+  const oppColor = -playerColor;
+  const targets = [];
+  for (let sq = 0; sq < 64; sq++) {
+    const p = engine.board[sq];
+    if (p === EMPTY || Math.abs(p) === 6) continue;
+    const pieceColor = p > 0 ? WHITE : BLACK;
+    if (pieceColor === oppColor) {
+      targets.push(sq);
+    }
+  }
+  return targets;
+}
+
 function getEvilLevyLaserTargets(engine, playerColor) {
   const botColor = -playerColor;
   const targets = [];
@@ -1927,6 +1990,13 @@ class ChessUI {
     this.isAnimatingLaser = false;
     this.isAnimatingSandevistan = false;
 
+    this.helperBotId = null;
+    this.helperLocked = false;
+    this.isHelpMenuOpen = false;
+    this.recommendedMove = null;
+    this.isLaserTargeting = false;
+    this.laserUsedThisTurn = false;
+
     // Pre-built DOM caches
     this.squareEls = new Array(64);
     this.pieceWrapEls = new Array(64);
@@ -2004,10 +2074,17 @@ class ChessUI {
     this.elCustomIncrement = document.getElementById('custom-increment');
     this.elBtnApplyTimer = document.getElementById('btn-apply-timer');
 
+    this.elHintGroup = document.getElementById('hint-group');
     this.elBtnNewGame = document.getElementById('btn-new-game');
     this.elBtnUndo = document.getElementById('btn-undo');
     this.elBtnOfferDraw = document.getElementById('btn-offer-draw');
     this.elBtnSound = document.getElementById('btn-sound');
+    this.elBtnAskHelp = document.getElementById('btn-ask-help');
+    this.elBtnPlayerLaser = document.getElementById('btn-player-laser');
+    this.elHelpMenu = document.getElementById('help-menu');
+    this.elHelpMenuTitle = document.getElementById('help-menu-title');
+    this.elHelpStatusText = document.getElementById('help-status-text');
+    this.elHelpBotOptions = Array.from(document.querySelectorAll('.help-bot-option'));
 
     this.elGameStatusText = document.getElementById('game-status-text');
     this.elMoveList = document.getElementById('move-list');
@@ -2135,6 +2212,18 @@ class ChessUI {
         return;
       }
       this.difficulty = e.target.value;
+      if (
+        this.helperBotId === 'mittens' &&
+        document.body.dataset.state === 'playing' &&
+        this.engine.turn === this.playerColor &&
+        !this.aiTimer &&
+        !this.isAnimatingLaser &&
+        !this.isAnimatingSandevistan
+      ) {
+        this._computeAndShowRecommendation();
+        this._renderBoardHints();
+        this._syncHelpUI();
+      }
     });
 
     // Time control & custom timer
@@ -2160,9 +2249,24 @@ class ChessUI {
     this.elBtnOfferDraw.addEventListener('click', () => this.offerDraw());
     this.elBtnSound.addEventListener('click', () => this.toggleSound());
 
+    // Ask Help & Gothamchess helper Laser
+    this.elBtnAskHelp.addEventListener('click', () => this.toggleHelpMenu());
+    this.elBtnPlayerLaser.addEventListener('click', () => this.togglePlayerLaserTargeting());
+    this.elHelpBotOptions.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectHelperBot(btn.dataset.helper);
+      });
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.elPromoModal.hidden) {
-        this._closePromoModal();
+      if (e.key === 'Escape') {
+        if (!this.elPromoModal.hidden) {
+          this._closePromoModal();
+        } else if (this.isLaserTargeting) {
+          this.isLaserTargeting = false;
+          this._syncHelpUI();
+          this._renderBoardHints();
+        }
       }
     });
   }
@@ -2302,8 +2406,16 @@ class ChessUI {
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
 
+    this.helperBotId = null;
+    this.helperLocked = false;
+    this.isHelpMenuOpen = false;
+    this.recommendedMove = null;
+    this.isLaserTargeting = false;
+    this.laserUsedThisTurn = false;
+
     this._updateCoachUI();
     this._syncDifficultyControl();
+    this._syncHelpUI();
     this._updatePlayerHeaders();
     this._renderAll();
     this._startClock();
@@ -2383,10 +2495,14 @@ class ChessUI {
     this._clearSelection();
     this.lastRating = null;
     this.elLastRatingSummary.textContent = '';
+    this.recommendedMove = null;
+    this.isLaserTargeting = false;
+    this.laserUsedThisTurn = false;
 
     const prev = this.engine.history[this.engine.history.length - 1];
     this.lastMove = prev && prev.move ? { from: prev.move.from, to: prev.move.to } : null;
 
+    this._syncHelpUI();
     this._renderAll();
     this._startClock();
     if (this.engine.turn !== this.playerColor) {
@@ -2446,6 +2562,19 @@ class ChessUI {
     const sqEl = e.target.closest('.square');
     if (!sqEl) return;
     const sq = Number(sqEl.dataset.sq);
+
+    if (this.isLaserTargeting) {
+      const targets = getPlayerLaserTargets(this.engine, this.playerColor);
+      if (targets.includes(sq)) {
+        this._triggerPlayerLaser(sq);
+      } else {
+        this.isLaserTargeting = false;
+        this._syncHelpUI();
+        this._renderBoardHints();
+      }
+      return;
+    }
+
     const piece = this.engine.board[sq];
     const isOwnPiece = piece !== EMPTY && (piece > 0 ? WHITE : BLACK) === this.playerColor;
 
@@ -2643,6 +2772,12 @@ class ChessUI {
     if (lastEntry) lastEntry.rating = rating;
 
     this._clearSelection();
+    this.isLaserTargeting = false;
+    this.recommendedMove = null;
+    if (this.helperBotId !== null) {
+      this.helperLocked = true;
+    }
+
     if (this.clockState.enabled) {
       this._tickClock();
       if (document.body.dataset.state !== 'playing') return;
@@ -2652,6 +2787,7 @@ class ChessUI {
     this.lastRating = { sq: move.to, meta: rating };
 
     this._playMoveSound(result);
+    this._syncHelpUI();
     this._renderAll();
 
     // Update rating summary
@@ -2714,7 +2850,11 @@ class ChessUI {
     if (this.lastRating && this.lastRating.sq === choice.move.to) {
       this.lastRating = null;
     }
+    if (this.engine.turn === this.playerColor) {
+      this.laserUsedThisTurn = false;
+    }
     this._playMoveSound(result);
+    this._syncHelpUI();
     this._renderAll();
 
     if (result.status.over) {
@@ -2865,7 +3005,11 @@ class ChessUI {
       if (this.lastRating && this.lastRating.sq === result.move.to) {
         this.lastRating = null;
       }
+      if (!stepOptions.keepTurn && this.engine.turn === this.playerColor) {
+        this.laserUsedThisTurn = false;
+      }
       this._playMoveSound(result);
+      this._syncHelpUI();
       this._renderAll();
       onComplete(result);
     };
@@ -3059,13 +3203,213 @@ class ChessUI {
         this.lastRating = null;
       }
 
-      const vap = this.engine.vaporizeSquare(targetSq);
+      const vap = this.engine.vaporizeSquare(targetSq, { actor: 'bot' });
+      this._syncHelpUI();
       this._renderAll();
 
       if (vap && vap.status.over) {
         this._handleGameOver(vap.status);
       }
     }, 480);
+  }
+
+  toggleHelpMenu() {
+    this.isHelpMenuOpen = !this.isHelpMenuOpen;
+    if (
+      this.isHelpMenuOpen &&
+      this.helperBotId &&
+      document.body.dataset.state === 'playing' &&
+      this.engine.turn === this.playerColor &&
+      !this.aiTimer &&
+      !this.isAnimatingLaser &&
+      !this.isAnimatingSandevistan
+    ) {
+      this._computeAndShowRecommendation();
+    }
+    this._syncHelpUI();
+    this._renderBoardHints();
+  }
+
+  selectHelperBot(helperId) {
+    if (!HELPER_BOT_IDS.includes(helperId)) return;
+    if (this.helperLocked && this.helperBotId !== helperId) return;
+
+    const changed = this.helperBotId !== helperId;
+    this.helperBotId = helperId;
+    if (helperId !== 'levy') {
+      this.isLaserTargeting = false;
+    }
+
+    if (
+      (changed || !this.recommendedMove) &&
+      document.body.dataset.state === 'playing' &&
+      this.engine.turn === this.playerColor &&
+      !this.aiTimer &&
+      !this.isAnimatingLaser &&
+      !this.isAnimatingSandevistan
+    ) {
+      this._computeAndShowRecommendation();
+    }
+
+    this._syncHelpUI();
+    this._renderBoardHints();
+  }
+
+  _computeAndShowRecommendation() {
+    if (!this.helperBotId) {
+      this.recommendedMove = null;
+      return;
+    }
+    const diff = this.helperBotId === 'mittens' ? this.difficulty : 'master';
+    this.recommendedMove = getHelperRecommendedMove(this.engine, this.helperBotId, diff);
+  }
+
+  togglePlayerLaserTargeting() {
+    if (this.helperBotId !== 'levy') return;
+    if (document.body.dataset.state !== 'playing') return;
+    if (
+      this.engine.turn !== this.playerColor ||
+      this.aiTimer ||
+      this.isAnimatingLaser ||
+      this.isAnimatingSandevistan ||
+      this.laserUsedThisTurn
+    ) {
+      return;
+    }
+    const targets = getPlayerLaserTargets(this.engine, this.playerColor);
+    if (targets.length === 0) return;
+
+    this.isLaserTargeting = !this.isLaserTargeting;
+    if (this.isLaserTargeting) {
+      this._clearSelection();
+    }
+    this._syncHelpUI();
+    this._renderBoardHints();
+  }
+
+  _triggerPlayerLaser(targetSq) {
+    const targets = getPlayerLaserTargets(this.engine, this.playerColor);
+    if (!targets.includes(targetSq)) return;
+
+    const r = targetSq >> 3;
+    const c = targetSq & 7;
+    const flipped = this.isFlipped();
+    const visRow = flipped ? 7 - r : r;
+    const visCol = flipped ? 7 - c : c;
+    const tx = visCol * 100 + 50;
+    const ty = visRow * 100 + 50;
+
+    // Originates from player's side (bottom-left edge)
+    const ox = 72;
+    const oy = 772;
+
+    this.isLaserTargeting = false;
+    this.laserUsedThisTurn = true;
+    this.helperLocked = true;
+    this.recommendedMove = null;
+    this.isAnimatingLaser = true;
+    this._syncHelpUI();
+    this._renderBoardHints();
+
+    this.sound.play('laser');
+    this.elBoardStage.classList.add('shake');
+    this.squareEls[targetSq].classList.add('is-vaporizing');
+
+    this.elLaserGroup.innerHTML =
+      `<line class="laser-outer" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}" filter="url(#laser-glow)"/>` +
+      `<line class="laser-core" x1="${ox}" y1="${oy}" x2="${tx}" y2="${ty}"/>` +
+      `<circle class="laser-impact-ring" cx="${tx}" cy="${ty}" r="36"/>` +
+      `<circle class="laser-impact-flash" cx="${tx}" cy="${ty}" r="18"/>`;
+
+    this.laserTimer = setTimeout(() => {
+      this.laserTimer = null;
+      this.isAnimatingLaser = false;
+      this.squareEls[targetSq].classList.remove('is-vaporizing');
+      this.elBoardStage.classList.remove('shake');
+      this.elLaserGroup.innerHTML = '';
+
+      if (this.lastRating && this.lastRating.sq === targetSq) {
+        this.lastRating = null;
+      }
+
+      const vap = this.engine.vaporizeSquare(targetSq, { actor: 'player' });
+      this._syncHelpUI();
+      this._renderAll();
+
+      if (vap && vap.status.over) {
+        this._handleGameOver(vap.status);
+      } else if (vap && vap.turnChanged && this.engine.turn !== this.playerColor) {
+        this._scheduleAIMove();
+      }
+    }, 480);
+  }
+
+  _syncHelpUI() {
+    if (!this.elBtnAskHelp || !this.elHelpMenu) return;
+    const helperMeta = this.helperBotId ? COACHES[this.helperBotId] : null;
+
+    this.elHelpMenu.hidden = !this.isHelpMenuOpen;
+    this.elBtnAskHelp.setAttribute('aria-expanded', String(this.isHelpMenuOpen));
+    this.elBtnAskHelp.classList.toggle('active', Boolean(this.isHelpMenuOpen || this.helperBotId));
+
+    if (helperMeta) {
+      const shortName = helperMeta.id === 'levy' ? 'Gotham' : helperMeta.id === 'fischer' ? 'Fischer' : 'Mittens';
+      this.elBtnAskHelp.textContent = `Ask Help · ${shortName}`;
+    } else {
+      this.elBtnAskHelp.textContent = 'Ask Help';
+    }
+
+    const showLaserBtn = this.helperBotId === 'levy';
+    this.elBtnPlayerLaser.hidden = !showLaserBtn;
+    this.elBtnAskHelp.classList.toggle('is-full-span', !showLaserBtn);
+
+    if (showLaserBtn) {
+      const isOver = document.body.dataset.state === 'gameover';
+      const canLaser =
+        !isOver &&
+        this.engine.turn === this.playerColor &&
+        !this.aiTimer &&
+        !this.isAnimatingLaser &&
+        !this.isAnimatingSandevistan &&
+        !this.laserUsedThisTurn &&
+        getPlayerLaserTargets(this.engine, this.playerColor).length > 0;
+      this.elBtnPlayerLaser.disabled = !canLaser && !this.isLaserTargeting;
+      this.elBtnPlayerLaser.classList.toggle('active', this.isLaserTargeting);
+      this.elBtnPlayerLaser.textContent = this.isLaserTargeting
+        ? 'Cancel Laser'
+        : this.laserUsedThisTurn
+          ? 'Laser Used'
+          : 'Fire Laser';
+    }
+
+    if (this.elHelpMenuTitle) {
+      this.elHelpMenuTitle.textContent = this.helperLocked
+        ? 'Helper Locked · New Game to switch'
+        : 'Choose Helper Bot';
+    }
+
+    this.elHelpBotOptions.forEach((btn) => {
+      const id = btn.dataset.helper;
+      const isSelected = id === this.helperBotId;
+      btn.classList.toggle('active', isSelected);
+      btn.disabled = this.helperLocked && !isSelected;
+      btn.setAttribute('aria-pressed', String(isSelected));
+    });
+
+    if (this.elHelpStatusText) {
+      if (this.isLaserTargeting) {
+        this.elHelpStatusText.textContent = 'Click any opponent piece to vaporize!';
+      } else if (this.recommendedMove && helperMeta) {
+        const tag = this.recommendedMove.fromBook ? ' (Book)' : '';
+        this.elHelpStatusText.textContent = `${helperMeta.name}: ${this.recommendedMove.san}${tag}`;
+      } else if (helperMeta && this.engine.turn !== this.playerColor && document.body.dataset.state === 'playing') {
+        this.elHelpStatusText.textContent = `${helperMeta.name} ready on your turn`;
+      } else if (helperMeta) {
+        this.elHelpStatusText.textContent = `${helperMeta.name} active · click Ask Help on your turn`;
+      } else {
+        this.elHelpStatusText.textContent = 'Select a bot for green move hints';
+      }
+    }
   }
 
   _playMoveSound(result) {
@@ -3144,10 +3488,65 @@ class ChessUI {
 
   _renderAll() {
     this._renderBoard();
+    this._renderBoardHints();
     this._renderCapturedAndMaterial();
     this._renderMoveHistory();
     this._renderStatusText();
     this._renderTurnIndicators();
+  }
+
+  _renderBoardHints() {
+    const flipped = this.isFlipped();
+    const rec =
+      document.body.dataset.state === 'playing' && this.engine.turn === this.playerColor
+        ? this.recommendedMove
+        : null;
+    const laserSet = this.isLaserTargeting
+      ? new Set(getPlayerLaserTargets(this.engine, this.playerColor))
+      : null;
+
+    for (let sq = 0; sq < 64; sq++) {
+      const el = this.squareEls[sq];
+      el.classList.toggle('is-hint-from', Boolean(rec && rec.from === sq));
+      el.classList.toggle('is-hint-to', Boolean(rec && rec.to === sq));
+      el.classList.toggle('is-laser-target', Boolean(laserSet && laserSet.has(sq)));
+    }
+
+    if (!this.elHintGroup) return;
+    if (!rec) {
+      this.elHintGroup.innerHTML = '';
+      return;
+    }
+
+    const pt = (sq) => {
+      const r = sq >> 3;
+      const c = sq & 7;
+      const vr = flipped ? 7 - r : r;
+      const vc = flipped ? 7 - c : c;
+      return { x: vc * 100 + 50, y: vr * 100 + 50 };
+    };
+
+    const p1 = pt(rec.from);
+    const p2 = pt(rec.to);
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const px = -uy;
+    const py = ux;
+
+    const startX = p1.x + ux * 16;
+    const startY = p1.y + uy * 16;
+    const tipX = p2.x - ux * 10;
+    const tipY = p2.y - uy * 10;
+    const headBaseX = tipX - ux * 32;
+    const headBaseY = tipY - uy * 32;
+    const wing = 21;
+
+    this.elHintGroup.innerHTML =
+      `<line class="hint-arrow-line" x1="${startX.toFixed(1)}" y1="${startY.toFixed(1)}" x2="${headBaseX.toFixed(1)}" y2="${headBaseY.toFixed(1)}"/>` +
+      `<polygon class="hint-arrow-head" points="${tipX.toFixed(1)},${tipY.toFixed(1)} ${(headBaseX + px * wing).toFixed(1)},${(headBaseY + py * wing).toFixed(1)} ${(headBaseX - px * wing).toFixed(1)},${(headBaseY - py * wing).toFixed(1)}"/>`;
   }
 
   _renderBoard() {
@@ -3266,10 +3665,17 @@ class ChessUI {
     let i = 0;
     let moveNum = 1;
 
+    const formatLaserRow = (laserEvent) => {
+      const isPlayer = laserEvent.actor === 'player';
+      const label = isPlayer ? '⚡ Your Laser vaporized' : '⚡ Laser vaporized';
+      const cls = isPlayer ? 'move-laser-row is-player-laser' : 'move-laser-row';
+      return `<div class="${cls}">${label} ${PIECE_NAMES[Math.abs(laserEvent.piece)]} on ${sqToAlg(laserEvent.sq)}</div>`;
+    };
+
     while (i < entries.length) {
       const e1 = entries[i];
       if (e1.isLaserOnly) {
-        html += `<div class="move-laser-row">⚡ Laser vaporized ${PIECE_NAMES[Math.abs(e1.laserEvent.piece)]} on ${sqToAlg(e1.laserEvent.sq)}</div>`;
+        html += formatLaserRow(e1.laserEvent);
         i++;
         continue;
       }
@@ -3286,10 +3692,10 @@ class ChessUI {
         html += `</div>`;
 
         if (e1.laserEvent) {
-          html += `<div class="move-laser-row">⚡ Laser vaporized ${PIECE_NAMES[Math.abs(e1.laserEvent.piece)]} on ${sqToAlg(e1.laserEvent.sq)}</div>`;
+          html += formatLaserRow(e1.laserEvent);
         }
         if (e2 && e2.laserEvent) {
-          html += `<div class="move-laser-row">⚡ Laser vaporized ${PIECE_NAMES[Math.abs(e2.laserEvent.piece)]} on ${sqToAlg(e2.laserEvent.sq)}</div>`;
+          html += formatLaserRow(e2.laserEvent);
         }
 
         i += e2 ? 2 : 1;
@@ -3297,7 +3703,7 @@ class ChessUI {
       } else {
         html += `<div class="move-row"><span class="move-num">${moveNum}...</span><span class="move-cell"></span>${this._formatMoveCell(e1)}</div>`;
         if (e1.laserEvent) {
-          html += `<div class="move-laser-row">⚡ Laser vaporized ${PIECE_NAMES[Math.abs(e1.laserEvent.piece)]} on ${sqToAlg(e1.laserEvent.sq)}</div>`;
+          html += formatLaserRow(e1.laserEvent);
         }
         i++;
         moveNum++;
@@ -3347,6 +3753,7 @@ class ChessUI {
     this.elOpponentTurn.classList.toggle('active', isBotTurn);
 
     this.elBtnOfferDraw.disabled = isOver;
+    this._syncHelpUI();
     this._renderClocks();
   }
 
@@ -3406,6 +3813,9 @@ if (typeof globalThis !== 'undefined') {
     classifyPlayerMove,
     evaluateDrawOffer,
     getEvilLevyLaserTargets,
+    getPlayerLaserTargets,
+    getHelperRecommendedMove,
+    HELPER_BOT_IDS,
     chooseBossGunWeapon,
     getCaptureVictimSquare,
     SANDEVISTAN_COLORS,
